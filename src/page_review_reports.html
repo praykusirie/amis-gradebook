@@ -330,6 +330,10 @@ function renderDetail(key) {
       '<td style="white-space:nowrap">' +
         '<a href="' + esc(r.pdfUrl) + '" target="_blank" class="btn btn-ghost btn-sm">View PDF</a>' +
         '<button class="btn btn-ghost btn-sm" onclick="testSend(\'' + esc(r.admissionNo) + '\')">Test</button>' +
+        '<button class="btn btn-ghost btn-sm" onclick="editParentEmail(\'' + esc(r.admissionNo) + '\')">Email</button>' +
+        '<button class="btn btn-ghost btn-sm" onclick="regenerateOne(\'' + esc(r.admissionNo) + '\')">Regenerate</button>' +
+        (r.status === 'Sent'
+          ? '<button class="btn btn-ghost btn-sm" style="color:var(--green)" onclick="resendReport(\'' + esc(r.admissionNo) + '\',\'' + gid + '\')">Send again</button>' : '') +
         (r.status === 'Sent' ? '' :
           (r.onHold
             ? '<button class="btn btn-ghost btn-sm" style="color:var(--green)" onclick="releaseHold(\'' + esc(r.admissionNo) + '\')">Release hold</button>'
@@ -630,6 +634,54 @@ async function releaseHold(admissionNo) {
     .withSuccessHandler(function() { showToast('Hold released', 'success'); loadQueue(); })
     .withFailureHandler(function(e) { showToast(e.message, 'error'); })
     .setReportHold(admissionNo, false, '');
+}
+
+/* ── Fix a wrong parent email (saved on the student, checked before saving) ── */
+async function editParentEmail(admissionNo) {
+  var cur = '';
+  try {
+    cur = await new Promise(function(res, rej) { google.script.run.withSuccessHandler(res).withFailureHandler(rej).getParentEmailForReport(admissionNo); });
+  } catch (e) { showToast(e.message || String(e), 'error'); return; }
+  var n = nameOf_(admissionNo).name;
+  var v = await askText({ title: 'Parent email', message: n + '\nType the correct parent email. It is saved on the student record.', value: cur, confirmText: 'Save email' });
+  if (v === null) return;
+  google.script.run
+    .withSuccessHandler(function(r) { showToast('Email saved: ' + r.email, 'success'); })
+    .withFailureHandler(function(e) { showToast(e.message || String(e), 'error'); })
+    .setParentEmailForReport(admissionNo, v);
+}
+
+/* ── Regenerate ONE student's report (for example after a corrected name) ── */
+async function regenerateOne(admissionNo) {
+  var rep = null;
+  ALL_REPORTS.forEach(function(r) { if (r.admissionNo === admissionNo) rep = r; });
+  if (!rep) return;
+  var msg = 'Regenerate the report card for ' + rep.studentName + ' (' + rep.className + ')?\n\nThe PDF is rebuilt from the current student name, marks and remarks, and replaces the old one. It goes back to "Pending" and must be approved again.';
+  if (rep.status === 'Sent') msg += '\n\nThis report was ALREADY SENT. Nothing is emailed until you approve it and press Send again.';
+  if (!(await askConfirm({ title: 'Regenerate report card', message: msg, confirmText: 'Regenerate', danger: rep.status === 'Sent' }))) return;
+  var m = openModal({ title: 'Regenerating…', bodyHtml: '<div>Building the PDF for ' + esc(rep.studentName) + '. Please wait.</div>', dismissible: false });
+  google.script.run
+    .withSuccessHandler(function(r) {
+      m.close();
+      if (r.failed && r.failed.length) showToast('Failed: ' + r.failed.join(' | '), 'error');
+      else showToast('Regenerated. Approve it, then send.', 'success');
+      loadQueue();
+    })
+    .withFailureHandler(function(e) { m.close(); showToast(e.message || String(e), 'error'); })
+    .generateReportCardsForClass(rep.className, '', 0, admissionNo);
+}
+
+/* ── Send an already-sent report again (re-opens it as Approved, then sends) ── */
+async function resendReport(admissionNo, gid) {
+  var n = nameOf_(admissionNo).name;
+  if (!(await askConfirm({ title: 'Send again', message: n + ' was already sent.\n\nRe-open this report and send it again? Use this after correcting the parent email.', confirmText: 'Continue', danger: true }))) return;
+  try {
+    await new Promise(function(res, rej) { google.script.run.withSuccessHandler(res).withFailureHandler(rej).reopenReportForResend(admissionNo); });
+  } catch (e) { showToast(e.message || String(e), 'error'); return; }
+  var list = await confirmAndFilter([admissionNo], ' (one student, again)');
+  if (!list) { loadQueue(); return; }
+  await doSend(list, gid);
+  setTimeout(loadQueue, 2000);
 }
 
 async function sendOne(admissionNo, gid) {

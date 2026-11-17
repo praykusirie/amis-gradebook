@@ -181,7 +181,9 @@ function loadSentSet_(year, term) {
   var rows = sh.getRange(2, 1, sh.getLastRow() - 1, SEND_LOG_HEADERS.length).getValues();
   rows.forEach(function (r) {
     if (String(r[2]).trim() === year && String(r[3]).trim() === term && String(r[7]).trim() === 'Sent') {
-      set[String(r[4]).trim()] = true;
+      var t = r[0] instanceof Date ? r[0].getTime() : 0;
+      var k = String(r[4]).trim();
+      if (!set[k] || t > set[k]) set[k] = t || 1;   // latest time this student was emailed
     }
   });
   return set;
@@ -295,7 +297,9 @@ function sendApprovedBatch(admissionNos) {
       if (heldSet[adm]) { res.held = true; res.error = 'On hold. Release the hold first.'; continue; }
 
       // Sent earlier but the status was never saved: record it, do NOT email again
-      if (sentSet[adm]) {
+      // (a report approved AGAIN after that email, e.g. regenerated or reopened, is a new send)
+      var apAt = row[C.APPROVED_AT] instanceof Date ? row[C.APPROVED_AT].getTime() : 0;
+      if (sentSet[adm] && sentSet[adm] >= apAt) {
         row[C.STATUS] = 'Sent'; row[C.SENT_AT] = now; changed = true;
         res.skipped = true; res.error = 'Already sent earlier (status repaired)';
         continue;
@@ -368,6 +372,68 @@ function sendApprovedBatch(admissionNos) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * Admin only. Re-opens a report that was already Sent so it can be sent again
+ * (for example the parent email was wrong or changed). Status goes back to Approved.
+ */
+function reopenReportForResend(admissionNo) {
+  var staff = requireAdmin_();
+  var adm = String(admissionNo || '').trim();
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var C = COL.REPORTS_QUEUE;
+    var year = getCurrentAcademicYear_(), term = getCurrentTerm_();
+    var q = readTabData_(TAB.REPORTS_QUEUE);
+    for (var i = 0; i < q.data.length; i++) {
+      var r = q.data[i];
+      if (String(r[C.ADMISSION_NO]).trim() === adm && String(r[C.ACADEMIC_YEAR]).trim() === year && String(r[C.TERM]).trim() === term) {
+        if (String(r[C.STATUS]).trim() !== 'Sent') throw new Error('This report is not marked Sent.');
+        var row = i + 2;
+        q.sheet.getRange(row, C.STATUS + 1).setValue('Approved');
+        q.sheet.getRange(row, C.APPROVED_BY + 1, 1, 3).setValues([[staff.email, new Date(), '']]);
+        SpreadsheetApp.flush();
+        logAudit_(staff.email, 'REOPEN_REPORT_FOR_RESEND', adm + ' ' + term + ' ' + year);
+        return { success: true };
+      }
+    }
+    throw new Error('No report found for this student this term.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Admin only. Corrects a student's parent email (checked with the same rules the sender uses). */
+function setParentEmailForReport(admissionNo, newEmail) {
+  var staff = requireAdmin_();
+  var adm = String(admissionNo || '').trim();
+  var e = String(newEmail || '').trim();
+  var problem = getEmailProblem_(e);
+  if (problem) throw new Error('Not saved: ' + problem);
+  var SC = COL.STUDENTS;
+  var st = readTabData_(TAB.STUDENTS);
+  for (var i = 0; i < st.data.length; i++) {
+    if (String(st.data[i][SC.ADMISSION_NO]).trim() === adm) {
+      var old = String(st.data[i][SC.PARENT_EMAIL] || '').trim();
+      st.sheet.getRange(i + 2, SC.PARENT_EMAIL + 1).setValue(e);
+      SpreadsheetApp.flush();
+      logAudit_(staff.email, 'EDIT_PARENT_EMAIL', adm + ': ' + old + ' -> ' + e);
+      return { success: true, email: e };
+    }
+  }
+  throw new Error('Student not found.');
+}
+
+/** Admin only. The parent email currently saved for a student. */
+function getParentEmailForReport(admissionNo) {
+  requireAdmin_();
+  var adm = String(admissionNo || '').trim(), SC = COL.STUDENTS, out = '';
+  readTabData_(TAB.STUDENTS).data.forEach(function (r) {
+    if (String(r[SC.ADMISSION_NO]).trim() === adm) out = String(r[SC.PARENT_EMAIL] || '').trim();
+  });
+  return out;
 }
 
 /** Old single-send entry point, kept so nothing else breaks. */

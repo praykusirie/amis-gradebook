@@ -666,6 +666,7 @@ async function generateReports(className) {
         totalGenerated += r.generated;
         if (r.failed && r.failed.length) allFailed = allFailed.concat(r.failed);
         totalStudents = r.total;
+        if (r.skippedSent && r.skippedSent.length) setTimeout(function(){ showToast(r.skippedSent.length + ' already-sent report(s) were kept as they are. To redo one, use Regenerate on the Review page.', 'info'); }, 1500);
         var totalBatches = Math.ceil(r.total / chunkSize);
         var currentBatch = Math.ceil(totalGenerated / chunkSize);
         var elapsed = Date.now() - startTime;

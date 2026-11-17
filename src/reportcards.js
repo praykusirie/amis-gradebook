@@ -197,7 +197,7 @@ function checkExistingReportsForClass(className) {
  */
 // NOTE: homeroomComments is no longer used (kept so the page call signature does not change).
 // Remarks are read from the saved Report_Remarks tab.
-function generateReportCardsForClass(className, homeroomComments, startIndex) {
+function generateReportCardsForClass(className, homeroomComments, startIndex, onlyAdmissionNo) {
   var email = Session.getActiveUser().getEmail();
   var staff = lookupStaff_(email);
   if (!staff || !staff.active) throw new Error('Access denied.');
@@ -220,6 +220,22 @@ function generateReportCardsForClass(className, homeroomComments, startIndex) {
   var year = getCurrentAcademicYear_();
   var term = getCurrentTerm_();
   var students = getActiveStudentsInClass_(className);
+  var skippedSent = [];
+  if (onlyAdmissionNo) {
+    // Regenerate ONE student (admin only). Works even if the report was already sent.
+    if (!staff.isAdmin) throw new Error('Only the administrator can regenerate a single report.');
+    students = students.filter(function (s) { return s.admissionNo === String(onlyAdmissionNo).trim(); });
+    if (!students.length) throw new Error('Student not found in ' + className + '.');
+  } else {
+    // A whole-class run must never reset reports parents already received.
+    var C0 = COL.REPORTS_QUEUE, sentNow = {};
+    readTabData_(TAB.REPORTS_QUEUE).data.forEach(function (r) {
+      if (String(r[C0.ACADEMIC_YEAR]).trim() === year && String(r[C0.TERM]).trim() === term && String(r[C0.STATUS]).trim() === 'Sent') {
+        sentNow[String(r[C0.ADMISSION_NO]).trim()] = true;
+      }
+    });
+    students = students.filter(function (s) { if (sentNow[s.admissionNo]) { skippedSent.push(s.admissionNo); return false; } return true; });
+  }
   var total = students.length;
   var start = startIndex || 0;
 
@@ -342,7 +358,8 @@ function generateReportCardsForClass(className, homeroomComments, startIndex) {
     nextStartIndex: complete ? total : nextStart,
     batchStart: start,
     batchEnd: start + chunk.length,
-    failed: failedStudents
+    failed: failedStudents,
+    skippedSent: skippedSent
   };
 }
 
