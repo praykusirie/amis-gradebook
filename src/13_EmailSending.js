@@ -377,13 +377,21 @@ function sendSingleApprovedReportCard(admissionNo) {
 }
 
 /**
- * Admin only. Sends a student's current report card to the ADMIN'S OWN address for checking.
+ * Admin only. Sends a student's current report card as a SAMPLE to an address for checking
+ * (yourself, or a colleague such as the head teacher).
+ * Allowed: your own address, or any address on the school domain.
+ * Outside addresses are refused so a child's report cannot be sent out of school by mistake.
  */
+var TEST_SEND_DOMAIN_ = '@arushameru.sc.tz';
+
 function sendTestReportCardEmail(admissionNo, testEmail) {
   var staff = requireAdmin_();
-  var own = String(staff.email).toLowerCase().trim();
-  if (String(testEmail || '').toLowerCase().trim() !== own) {
-    throw new Error('Test emails can only be sent to your own address (' + staff.email + ').');
+  var to = String(testEmail || '').trim();
+  var problem = getEmailProblem_(to);
+  if (problem) throw new Error('That email address is not valid: ' + problem);
+  var lower = to.toLowerCase();
+  if (lower !== String(staff.email).toLowerCase().trim() && lower.slice(-TEST_SEND_DOMAIN_.length) !== TEST_SEND_DOMAIN_) {
+    throw new Error('Sample emails can only go to your own address or a school address (' + TEST_SEND_DOMAIN_ + ').');
   }
   var year = getCurrentAcademicYear_(), term = getCurrentTerm_();
   var C = COL.REPORTS_QUEUE, url = '';
@@ -394,15 +402,18 @@ function sendTestReportCardEmail(admissionNo, testEmail) {
     }
   });
   if (!url) throw new Error('No report card PDF found for ' + admissionNo + ' in ' + term + ' ' + year);
+  var info = holdStudentInfo_(String(admissionNo).trim());
   var blob = DriveApp.getFileById(extractFileId_(url)).getBlob();
   MailApp.sendEmail({
-    to: staff.email,
-    subject: 'Test Report Card — ' + admissionNo,
-    body: 'This is a test email with the attached report card. It was not sent to the parent.',
+    to: to,
+    subject: 'SAMPLE Report Card — ' + info.name + ' (' + term + ' ' + year + ')',
+    body: 'This is a SAMPLE of the report card email, sent for review by ' + staff.email +
+      '. It was not sent to the parent.\n\nThe report card for ' + info.name + ' is attached.',
     attachments: [blob],
-    name: SCHOOL_NAME_FOR_MAIL
+    name: SCHOOL_NAME_FOR_MAIL,
+    replyTo: staff.email
   });
-  logAudit_(staff.email, 'SEND_TEST_REPORT', admissionNo + ' -> ' + staff.email);
+  logAudit_(staff.email, 'SEND_TEST_REPORT', admissionNo + ' -> ' + to);
   return { success: true };
 }
 
