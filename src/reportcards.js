@@ -588,16 +588,26 @@ function getReportsAwaitingReview() {
         status:       status,
         onHold:       !!heldSet[adm],
         generatedBy:  String(data[i][C.GENERATED_BY]).trim(),
-        generatedAt:  String(data[i][C.GENERATED_AT]),
+        generatedAt:  reviewDateText_(data[i][C.GENERATED_AT]),
         pdfUrl:       String(data[i][C.PDF_FILE_URL]).trim(),  // <- "pdfUrl" not "pdfFileUrl"
         approvedBy:   String(data[i][C.APPROVED_BY]).trim(),
-        approvedAt:   data[i][C.APPROVED_AT],
-        sentAt:       data[i][C.SENT_AT],
+        approvedAt:   reviewDateText_(data[i][C.APPROVED_AT]),
+        sentAt:       reviewDateText_(data[i][C.SENT_AT]),
         rowIndex:     i + 2
       });
     }
   }
   return result;
+}
+
+/**
+ * google.script.run cannot send Date objects: a single Date anywhere in the returned data makes the
+ * whole result arrive as null, and the Review page then shows "No report cards in the queue".
+ * Always turn sheet dates into text before returning them to a page.
+ */
+function reviewDateText_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, 'Africa/Dar_es_Salaam', 'yyyy-MM-dd HH:mm');
+  return v === null || v === undefined ? '' : String(v);
 }
 
 /**
