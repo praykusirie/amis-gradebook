@@ -178,7 +178,7 @@ function renderGrid() {
   keys.forEach(function(k) {
     GROUPED[k].reports.forEach(function(r) {
       if (r.status === 'Pending Review') totalPending++;
-      if (r.status === 'Approved') totalApproved++;
+      if (r.status === 'Approved' && !r.onHold) totalApproved++;
     });
   });
 
@@ -208,7 +208,8 @@ function renderGrid() {
   keys.forEach(function(key) {
     var g = GROUPED[key];
     var pending  = g.reports.filter(function(r) { return r.status === 'Pending Review'; }).length;
-    var approved = g.reports.filter(function(r) { return r.status === 'Approved'; }).length;
+    var approved = g.reports.filter(function(r) { return r.status === 'Approved' && !r.onHold; }).length;
+    var held     = g.reports.filter(function(r) { return r.onHold; }).length;
     var sent     = g.reports.filter(function(r) { return r.status === 'Sent'; }).length;
 
     html += '<div class="class-card" onclick="openClass(\'' + escAttr(key) + '\')">';
@@ -217,6 +218,7 @@ function renderGrid() {
     html += '<div class="class-card-stats">';
     if (pending > 0)  html += '<span class="stat"><span class="dot dot-amber"></span><span class="stat-count">' + pending + '</span> pending</span>';
     if (approved > 0) html += '<span class="stat"><span class="dot dot-green"></span><span class="stat-count">' + approved + '</span> approved</span>';
+    if (held > 0)     html += '<span class="stat"><span class="dot" style="background:#9aa0a6"></span><span class="stat-count">' + held + '</span> on hold</span>';
     if (sent > 0)     html += '<span class="stat"><span class="dot dot-blue"></span><span class="stat-count">' + sent + '</span> sent</span>';
     html += '</div></div>';
   });
@@ -254,7 +256,8 @@ function renderDetail(key) {
 
   var gid = key.replace(/[^a-zA-Z0-9]/g, '');
   var pending  = g.reports.filter(function(r) { return r.status === 'Pending Review'; }).length;
-  var approved = g.reports.filter(function(r) { return r.status === 'Approved'; }).length;
+  var approved = g.reports.filter(function(r) { return r.status === 'Approved' && !r.onHold; }).length;
+  var heldN    = g.reports.filter(function(r) { return r.onHold; }).length;
 
   var html = '';
 
@@ -265,7 +268,7 @@ function renderDetail(key) {
     ' All classes</button>';
   html += '<div style="flex:1">';
   html += '<div class="detail-title">' + esc(g.className) + ' — ' + esc(g.term) + '</div>';
-  html += '<div class="detail-meta">' + g.reports.length + ' reports · ' + pending + ' pending · ' + approved + ' approved</div>';
+  html += '<div class="detail-meta">' + g.reports.length + ' reports · ' + pending + ' pending · ' + approved + ' approved' + (heldN ? ' · ' + heldN + ' on hold' : '') + '</div>';
   html += '</div>';
 
   // Action buttons
@@ -276,7 +279,7 @@ function renderDetail(key) {
       ' Approve all ' + pending + '</button>';
   }
   if (approved > 0) {
-    var approvedAdms = JSON.stringify(g.reports.filter(function(r){return r.status==='Approved';}).map(function(r){return r.admissionNo;}));
+    var approvedAdms = JSON.stringify(g.reports.filter(function(r){return r.status==='Approved' && !r.onHold;}).map(function(r){return r.admissionNo;}));
     html += '<button class="btn btn-outline btn-sm" style="color:var(--green);border-color:var(--green)" id="send-btn-' + gid + '" ' +
       'onclick=\'sendBatch("' + escAttr(g.className) + '","' + escAttr(g.term) + '",' + approvedAdms.replace(/'/g,"\\'") + ',"' + gid + '")\'>' +
       '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 7l12-5-5 12-2-5z"/></svg>' +
@@ -306,7 +309,8 @@ function renderDetail(key) {
 
   g.reports.forEach(function(r) {
     var statusPill, statusCls;
-    if (r.status === 'Pending Review') { statusCls = 'pill-amber'; statusPill = 'Pending'; }
+    if (r.onHold && r.status !== 'Sent') { statusCls = 'pill-gray'; statusPill = 'On hold'; }
+    else if (r.status === 'Pending Review') { statusCls = 'pill-amber'; statusPill = 'Pending'; }
     else if (r.status === 'Approved')  { statusCls = 'pill-green'; statusPill = 'Approved'; }
     else if (r.status === 'Sent')      { statusCls = 'pill-blue';  statusPill = 'Sent'; }
     else { statusCls = 'pill-gray'; statusPill = r.status; }
@@ -326,6 +330,12 @@ function renderDetail(key) {
       '<td style="white-space:nowrap">' +
         '<a href="' + esc(r.pdfUrl) + '" target="_blank" class="btn btn-ghost btn-sm">View PDF</a>' +
         '<button class="btn btn-ghost btn-sm" onclick="testSend(\'' + esc(r.admissionNo) + '\')">Test</button>' +
+        (r.status === 'Sent' ? '' :
+          (r.onHold
+            ? '<button class="btn btn-ghost btn-sm" style="color:var(--green)" onclick="releaseHold(\'' + esc(r.admissionNo) + '\')">Release hold</button>'
+            : '<button class="btn btn-ghost btn-sm" onclick="holdReport(\'' + esc(r.admissionNo) + '\')">Hold</button>')) +
+        (r.status === 'Approved' && !r.onHold
+          ? '<button class="btn btn-ghost btn-sm" style="color:var(--green)" onclick="sendOne(\'' + esc(r.admissionNo) + '\',\'' + gid + '\')">Send</button>' : '') +
       '</td>' +
     '</tr>';
   });
@@ -432,11 +442,14 @@ async function confirmAndFilter(admissionNos, label) {
   try { rd = await readinessPromise(); }
   catch (e) { showToast('Could not check readiness: ' + (e.message || e), 'error'); return null; }
 
-  var blockedMap = {};
+  var blockedMap = {}, heldMap = {};
   rd.blocked.forEach(function(b) { blockedMap[b.admissionNo] = b; });
-  var sendList = [], skipped = [];
+  (rd.held || []).forEach(function(a) { heldMap[a] = true; });
+  var sendList = [], skipped = [], heldSkipped = 0;
   admissionNos.forEach(function(a) {
-    if (blockedMap[a]) skipped.push(blockedMap[a]); else sendList.push(a);
+    if (heldMap[a]) heldSkipped++;
+    else if (blockedMap[a]) skipped.push(blockedMap[a]);
+    else sendList.push(a);
   });
 
   if (!sendList.length) {
@@ -449,6 +462,7 @@ async function confirmAndFilter(admissionNos, label) {
       skipped.slice(0, 10).map(function(b) { return '• ' + b.studentName + ' (' + b.className + '): ' + b.problem; }).join('\n') +
       (skipped.length > 10 ? '\n…and ' + (skipped.length - 10) + ' more' : '');
   }
+  if (heldSkipped) msg += '\n\n' + heldSkipped + ' student(s) are ON HOLD and will not be sent.';
   msg += '\n\nEmails are sent from your own account. Your remaining daily limit: ' + rd.quota + '.';
   if (rd.quota < sendList.length) msg += '\nWARNING: your limit is lower than the number to send. The rest must wait until tomorrow.';
   msg += '\n\nThis cannot be undone.';
@@ -493,7 +507,7 @@ async function doSend(admissionNos, gid) {
   if (progressBox) progressBox.classList.add('active');
   if (statRem) statRem.textContent = admissionNos.length;
 
-  var sentCount = 0, skippedCount = 0, failed = [], stop = false;
+  var sentCount = 0, skippedCount = 0, heldCount = 0, failed = [], stop = false;
 
   for (var b = 0; b < admissionNos.length && !stop; b += SEND_CHUNK) {
     var slice = admissionNos.slice(b, b + SEND_CHUNK);
@@ -515,6 +529,8 @@ async function doSend(admissionNos, gid) {
             if (pill) { pill.className = 'pill pill-blue'; pill.textContent = 'Sent'; }
           }
           if (r.warning) failed.push(r.admissionNo + ': ' + r.warning);
+        } else if (r.held) {
+          heldCount++;
         } else if (r.skipped) {
           skippedCount++;
         } else {
@@ -524,7 +540,7 @@ async function doSend(admissionNos, gid) {
       });
     }
 
-    var processed = sentCount + skippedCount + failed.length;
+    var processed = sentCount + skippedCount + heldCount + failed.length;
     var pct = Math.min(100, Math.round((processed / admissionNos.length) * 100));
     if (bar) bar.style.width = pct + '%';
     if (statSent) statSent.textContent = sentCount;
@@ -536,6 +552,7 @@ async function doSend(admissionNos, gid) {
   if (sendBtn) { if (failed.length === 0) sendBtn.style.display = 'none'; else sendBtn.disabled = false; }
   var note = sentCount + ' sent';
   if (skippedCount) note += ', ' + skippedCount + ' already sent';
+  if (heldCount) note += ', ' + heldCount + ' on hold';
   if (failed.length) note += ', ' + failed.length + ' NOT sent (see the list)';
   showToast(note, failed.length ? 'error' : 'success');
 }
@@ -547,6 +564,31 @@ function sendBatchPromise(list) {
       .withFailureHandler(reject)
       .sendApprovedBatch(list);
   });
+}
+
+/* ── Hold / release / send one ── */
+function holdReport(admissionNo) {
+  var reason = prompt('Put this report card on hold. Reason (shown only in the hold list):', 'Fees unpaid');
+  if (reason === null) return;
+  google.script.run
+    .withSuccessHandler(function() { showToast('Report card is now on hold', 'success'); loadQueue(); })
+    .withFailureHandler(function(e) { showToast(e.message, 'error'); })
+    .setReportHold(admissionNo, true, reason);
+}
+
+function releaseHold(admissionNo) {
+  if (!confirm('Release the hold on this report card?\n\nIt will then be included when you send, or you can click Send on its row.')) return;
+  google.script.run
+    .withSuccessHandler(function() { showToast('Hold released', 'success'); loadQueue(); })
+    .withFailureHandler(function(e) { showToast(e.message, 'error'); })
+    .setReportHold(admissionNo, false, '');
+}
+
+async function sendOne(admissionNo, gid) {
+  var list = await confirmAndFilter([admissionNo], ' (one student)');
+  if (!list) return;
+  await doSend(list, gid);
+  setTimeout(loadQueue, 2000);
 }
 
 /* ═══════════════════════════════════════════════════════

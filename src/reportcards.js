@@ -566,6 +566,7 @@ function getReportsAwaitingReview() {
   var data = td.data;
   var C = COL.REPORTS_QUEUE;
   var result = [];
+  var heldSet = getHeldSet_();
   var curYear = getCurrentAcademicYear_();
   var curTerm = getCurrentTerm_();
 
@@ -585,6 +586,7 @@ function getReportsAwaitingReview() {
         academicYear: String(data[i][C.ACADEMIC_YEAR]).trim(),
         term:         String(data[i][C.TERM]).trim(),
         status:       status,
+        onHold:       !!heldSet[adm],
         generatedBy:  String(data[i][C.GENERATED_BY]).trim(),
         generatedAt:  String(data[i][C.GENERATED_AT]),
         pdfUrl:       String(data[i][C.PDF_FILE_URL]).trim(),  // <- "pdfUrl" not "pdfFileUrl"

@@ -212,20 +212,22 @@ function getSendReadiness() {
   });
 
   var sentSet = loadSentSet_(year, term);
-  var ready = 0, alreadySent = 0, blocked = [];
+  var heldSet = getHeldSet_();
+  var ready = 0, alreadySent = 0, onHold = 0, blocked = [];
   readTabData_(TAB.REPORTS_QUEUE).data.forEach(function (r) {
     if (String(r[C.ACADEMIC_YEAR]).trim() !== year || String(r[C.TERM]).trim() !== term) return;
     var status = String(r[C.STATUS]).trim();
     if (status !== 'Approved') return;
     var adm = String(r[C.ADMISSION_NO]).trim();
     if (sentSet[adm]) { alreadySent++; return; }
+    if (heldSet[adm]) { onHold++; return; }
     var s = stu[adm] || { name: '(unknown)', className: '(unknown)', email: '' };
     var problem = getEmailProblem_(s.email);
     if (problem) blocked.push({ admissionNo: adm, studentName: s.name, className: s.className, email: s.email, problem: problem });
     else ready++;
   });
 
-  return { year: year, term: term, ready: ready, alreadySent: alreadySent, blocked: blocked, quota: MailApp.getRemainingDailyQuota() };
+  return { year: year, term: term, ready: ready, alreadySent: alreadySent, onHold: onHold, held: Object.keys(heldSet), blocked: blocked, quota: MailApp.getRemainingDailyQuota() };
 }
 
 
@@ -271,13 +273,14 @@ function sendApprovedBatch(admissionNos) {
       };
     });
     var sentSet = loadSentSet_(year, term);
+    var heldSet = getHeldSet_();
     var quota = MailApp.getRemainingDailyQuota();
 
     var results = [], logRows = [], changed = false, now = new Date();
 
     for (var n = 0; n < admissionNos.length; n++) {
       var adm = String(admissionNos[n]).trim();
-      var res = { admissionNo: adm, ok: false, skipped: false, to: '', error: '', warning: '' };
+      var res = { admissionNo: adm, ok: false, skipped: false, held: false, to: '', error: '', warning: '' };
       results.push(res);
       var s = stu[adm];
       var name = s ? s.name : '(unknown)';
@@ -289,6 +292,7 @@ function sendApprovedBatch(admissionNos) {
 
       if (status === 'Sent') { res.skipped = true; res.error = 'Already sent'; continue; }
       if (status !== 'Approved') { res.error = 'Not approved (status: ' + status + ')'; continue; }
+      if (heldSet[adm]) { res.held = true; res.error = 'On hold. Release the hold first.'; continue; }
 
       // Sent earlier but the status was never saved: record it, do NOT email again
       if (sentSet[adm]) {
@@ -357,7 +361,7 @@ function sendApprovedBatch(admissionNos) {
     }
 
     var sentN = results.filter(function (r) { return r.ok; }).length;
-    var failN = results.filter(function (r) { return !r.ok && !r.skipped; }).length;
+    var failN = results.filter(function (r) { return !r.ok && !r.skipped && !r.held; }).length;
     logAudit_(sender, 'SEND_REPORT_BATCH', sentN + ' sent, ' + failN + ' failed, ' + (results.length - sentN - failN) + ' skipped');
 
     return { results: results, remainingQuota: quota };
