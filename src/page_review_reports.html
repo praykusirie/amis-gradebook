@@ -373,8 +373,8 @@ function testSend(admissionNo) {
     .sendTestReportCardEmail(admissionNo, testEmail);
 }
 
-function approveBatch(className, term) {
-  if (!confirm('Approve all pending report cards for ' + className + ' (' + term + ')?\n\nThis does NOT send anything yet — just marks them as ready to send.')) return;
+async function approveBatch(className, term) {
+  if (!(await askConfirm({ title: 'Approve report cards', message: 'Approve all pending report cards for ' + className + ' (' + term + ')?\n\nThis does NOT send anything yet — just marks them as ready to send.', confirmText: 'Approve' }))) return;
 
   google.script.run
     .withSuccessHandler(function(r) {
@@ -386,7 +386,7 @@ function approveBatch(className, term) {
 }
 
 /* ── Approve ALL classes at once ── */
-function approveAll() {
+async function approveAll() {
   var keys = Object.keys(GROUPED);
   var totalPending = 0;
   keys.forEach(function(k) {
@@ -395,7 +395,7 @@ function approveAll() {
     });
   });
 
-  if (!confirm('Approve ALL ' + totalPending + ' pending report cards across ' + keys.length + ' class(es)?\n\nThis does NOT send anything yet.')) return;
+  if (!(await askConfirm({ title: 'Approve all classes', message: 'Approve ALL ' + totalPending + ' pending report cards across ' + keys.length + ' class(es)?\n\nThis does NOT send anything yet.', confirmText: 'Approve all' }))) return;
 
   var remaining = keys.length;
   var totalApproved = 0;
@@ -466,7 +466,8 @@ async function confirmAndFilter(admissionNos, label) {
   msg += '\n\nEmails are sent from your own account. Your remaining daily limit: ' + rd.quota + '.';
   if (rd.quota < sendList.length) msg += '\nWARNING: your limit is lower than the number to send. The rest must wait until tomorrow.';
   msg += '\n\nThis cannot be undone.';
-  return confirm(msg) ? sendList : null;
+  var ok = await askConfirm({ title: 'Send report cards to parents', message: msg, confirmText: 'Send ' + sendList.length, danger: true });
+  return ok ? sendList : null;
 }
 
 /* ── Send a single class batch ── */
@@ -491,70 +492,117 @@ async function sendAll() {
   setTimeout(loadQueue, 2000);
 }
 
-/* ── Shared send loop with progress (batches of 20, real results from the server) ── */
+/* ── Shared send loop with a live status modal (batches of 20, real results from the server) ── */
 var SEND_CHUNK = 20;
 
+function nameOf_(adm) {
+  for (var i = 0; i < ALL_REPORTS.length; i++) {
+    if (ALL_REPORTS[i].admissionNo === adm) return { name: ALL_REPORTS[i].studentName, cls: ALL_REPORTS[i].className || '' };
+  }
+  return { name: adm, cls: '' };
+}
+
+function sendTile_(label, val, color) {
+  return '<div style="flex:1;min-width:92px;border:1px solid var(--border,#dadce0);border-radius:8px;padding:8px 10px;text-align:center">' +
+    '<div style="font-size:22px;font-weight:700;color:' + (color || 'inherit') + '">' + val + '</div>' +
+    '<div style="font-size:12px;opacity:.7">' + label + '</div></div>';
+}
+
 async function doSend(admissionNos, gid) {
-  var progressBox = document.getElementById('progress-' + gid);
-  var bar         = document.getElementById('bar-' + gid);
-  var statSent    = document.getElementById('stat-sent-' + gid);
-  var statRem     = document.getElementById('stat-rem-' + gid);
-  var statFail    = document.getElementById('stat-fail-' + gid);
-  var failedList  = document.getElementById('failed-' + gid);
-  var sendBtn     = document.getElementById('send-btn-' + gid);
-
+  var sendBtn = document.getElementById('send-btn-' + gid);
   if (sendBtn) sendBtn.disabled = true;
-  if (progressBox) progressBox.classList.add('active');
-  if (statRem) statRem.textContent = admissionNos.length;
 
-  var sentCount = 0, skippedCount = 0, heldCount = 0, failed = [], stop = false;
+  var total = admissionNos.length;
+  var sent = [], already = 0, held = 0, failed = [], warnings = [], stopReason = '', stop = false, quota = null, finished = false;
 
-  for (var b = 0; b < admissionNos.length && !stop; b += SEND_CHUNK) {
+  var m = openModal({ title: 'Sending report cards', maxWidth: 620, dismissible: false });
+
+  function render() {
+    var processed = sent.length + already + held + failed.length;
+    var pct = total ? Math.min(100, Math.round(processed / total * 100)) : 100;
+    var remaining = Math.max(0, total - processed);
+    var h = '<div style="margin-bottom:10px;font-weight:600">' +
+      (finished ? (stopReason ? 'Stopped early' : (failed.length ? 'Finished with problems' : 'Finished: all sent')) : 'Sending… please keep this page open') + '</div>' +
+      '<div style="height:10px;background:rgba(128,128,128,.2);border-radius:6px;overflow:hidden;margin-bottom:12px">' +
+      '<div style="height:100%;width:' + pct + '%;background:' + (failed.length ? '#e37400' : '#1e8e3e') + ';transition:width .3s"></div></div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">' +
+      sendTile_('Total', total) + sendTile_('Sent', sent.length, '#1e8e3e') + sendTile_('Failed', failed.length, failed.length ? '#c5221f' : '') +
+      sendTile_('Already sent', already) + sendTile_('On hold', held) + sendTile_('Remaining', remaining) + '</div>';
+    if (quota !== null) h += '<div style="font-size:13px;opacity:.8;margin-bottom:8px">Your remaining daily email limit: <b>' + quota + '</b></div>';
+    if (stopReason) h += '<div style="border:1px solid #c5221f;border-radius:8px;padding:8px 10px;margin-bottom:10px;color:#c5221f">' + esc(stopReason) + '</div>';
+    if (warnings.length) {
+      h += '<div style="margin-bottom:10px"><b>Sent, but the record could not be saved (check before sending again):</b><ul style="margin:4px 0 0 18px">' +
+        warnings.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></div>';
+    }
+    if (failed.length) {
+      h += '<div><b>Not sent (' + failed.length + '):</b><div style="max-height:200px;overflow:auto;margin-top:4px;border:1px solid var(--border,#dadce0);border-radius:8px">' +
+        failed.map(function (f) {
+          return '<div style="padding:6px 10px;border-bottom:1px solid rgba(128,128,128,.2)"><b>' + esc(f.name) + '</b>' + (f.cls ? ' <span style="opacity:.7">(' + esc(f.cls) + ')</span>' : '') +
+            '<div style="font-size:13px;color:#c5221f">' + esc(f.reason) + '</div></div>';
+        }).join('') + '</div></div>';
+    }
+    m.setBody(h);
+  }
+
+  function fail_(adm, reason) { var n = nameOf_(adm); failed.push({ adm: adm, name: n.name, cls: n.cls, reason: reason }); }
+
+  m.setButtons([{ text: 'Sending…', primary: true, disabled: true, keepOpen: true }]);
+  render();
+
+  for (var b = 0; b < total && !stop; b += SEND_CHUNK) {
     var slice = admissionNos.slice(b, b + SEND_CHUNK);
     var out = null;
     try {
       out = await sendBatchPromise(slice);
     } catch (err) {
-      slice.forEach(function(a) { failed.push(a + ': ' + (err.message || String(err))); });
-      stop = true;   // a whole-call error (for example another send is running): do not keep going
+      slice.forEach(function (a) { fail_(a, (err && err.message) || String(err)); });
+      stopReason = 'The server call failed: ' + ((err && err.message) || String(err)) + '. The remaining students were not attempted.';
+      stop = true;
     }
 
     if (out) {
-      out.results.forEach(function(r) {
+      if (typeof out.remainingQuota === 'number') quota = out.remainingQuota;
+      out.results.forEach(function (r) {
         if (r.ok) {
-          sentCount++;
+          sent.push(r.admissionNo);
           var rowEl = document.getElementById('row-' + gid + '-' + r.admissionNo);
           if (rowEl) {
             var pill = rowEl.querySelector('.pill');
             if (pill) { pill.className = 'pill pill-blue'; pill.textContent = 'Sent'; }
           }
-          if (r.warning) failed.push(r.admissionNo + ': ' + r.warning);
+          if (r.warning) warnings.push(nameOf_(r.admissionNo).name + ': ' + r.warning);
         } else if (r.held) {
-          heldCount++;
+          held++;
         } else if (r.skipped) {
-          skippedCount++;
+          already++;
         } else {
-          failed.push(r.admissionNo + ': ' + r.error);
-          if (/Daily email limit/.test(r.error)) stop = true;
+          fail_(r.admissionNo, r.error || 'Unknown error');
+          if (/Daily email limit/.test(r.error || '')) { stop = true; stopReason = 'Your daily email limit was reached. Run the remaining ones tomorrow (Retry failed).'; }
         }
       });
     }
-
-    var processed = sentCount + skippedCount + heldCount + failed.length;
-    var pct = Math.min(100, Math.round((processed / admissionNos.length) * 100));
-    if (bar) bar.style.width = pct + '%';
-    if (statSent) statSent.textContent = sentCount;
-    if (statRem)  statRem.textContent = Math.max(0, admissionNos.length - processed);
-    if (statFail) statFail.textContent = failed.length;
-    if (failed.length && failedList) failedList.textContent = failed.join('\n');
+    render();
   }
 
-  if (sendBtn) { if (failed.length === 0) sendBtn.style.display = 'none'; else sendBtn.disabled = false; }
-  var note = sentCount + ' sent';
-  if (skippedCount) note += ', ' + skippedCount + ' already sent';
-  if (heldCount) note += ', ' + heldCount + ' on hold';
-  if (failed.length) note += ', ' + failed.length + ' NOT sent (see the list)';
-  showToast(note, failed.length ? 'error' : 'success');
+  finished = true;
+  if (sendBtn) { if (failed.length === 0 && !stop) sendBtn.style.display = 'none'; else sendBtn.disabled = false; }
+  render();
+
+  var failedAdms = failed.map(function (f) { return f.adm; });
+  var btns = [];
+  if (failed.length) {
+    btns.push({ text: 'Copy failed list', keepOpen: true, onClick: function () {
+      var txt = failed.map(function (f) { return f.name + (f.cls ? ' (' + f.cls + ')' : '') + ' - ' + f.reason; }).join('\n');
+      try { navigator.clipboard.writeText(txt).then(function () { showToast('Failed list copied', 'success'); }, function () { showToast('Could not copy', 'error'); }); }
+      catch (e) { showToast('Could not copy', 'error'); }
+    } });
+    btns.push({ text: 'Retry failed (' + failedAdms.length + ')', primary: false, onClick: function () {
+      setTimeout(function () { doSend(failedAdms, gid).then(function () { setTimeout(loadQueue, 2000); }); }, 50);
+    } });
+  }
+  btns.push({ text: 'Close', primary: true, focus: true });
+  m.setButtons(btns);
+  m.setDismissible(true);
 }
 
 function sendBatchPromise(list) {
@@ -567,8 +615,8 @@ function sendBatchPromise(list) {
 }
 
 /* ── Hold / release / send one ── */
-function holdReport(admissionNo) {
-  var reason = prompt('Put this report card on hold. Reason (shown only in the hold list):', 'Fees unpaid');
+async function holdReport(admissionNo) {
+  var reason = await askText({ title: 'Put report card on hold', message: 'Reason (shown only in the hold list):', value: 'Fees unpaid', confirmText: 'Put on hold' });
   if (reason === null) return;
   google.script.run
     .withSuccessHandler(function() { showToast('Report card is now on hold', 'success'); loadQueue(); })
@@ -576,8 +624,8 @@ function holdReport(admissionNo) {
     .setReportHold(admissionNo, true, reason);
 }
 
-function releaseHold(admissionNo) {
-  if (!confirm('Release the hold on this report card?\n\nIt will then be included when you send, or you can click Send on its row.')) return;
+async function releaseHold(admissionNo) {
+  if (!(await askConfirm({ title: 'Release hold', message: 'Release the hold on this report card?\n\nIt will then be included when you send, or you can click Send on its row.', confirmText: 'Release' }))) return;
   google.script.run
     .withSuccessHandler(function() { showToast('Hold released', 'success'); loadQueue(); })
     .withFailureHandler(function(e) { showToast(e.message, 'error'); })

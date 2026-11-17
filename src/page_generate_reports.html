@@ -525,10 +525,10 @@ function renderReadiness() {
   p.innerHTML = html;
 }
 
-function markAbsent(adm, type, flag) {
+async function markAbsent(adm, type, flag) {
   var name = '';
   if (curReadiness) curReadiness.students.forEach(function(s) { if (s.admissionNo === adm) name = s.name; });
-  if (flag && !confirm('Mark ' + (name || adm) + ' as absent for ' + type + '?\n\nTheir missing ' + type + ' marks will show as "ABS" on the report card and will not count as missing.')) return;
+  if (flag && !(await askConfirm({ title: 'Mark absent', message: 'Mark ' + (name || adm) + ' as absent for ' + type + '?\n\nTheir missing ' + type + ' marks will show as "ABS" on the report card and will not count as missing.', confirmText: 'Mark absent' }))) return;
   google.script.run
     .withSuccessHandler(function(res) { onReadiness(res && res.readiness); showToast(flag ? 'Marked absent for ' + type : 'Absence removed', 'success'); })
     .withFailureHandler(function(e) { showToast(e.message || String(e), 'error'); })
@@ -642,14 +642,14 @@ function closeOverlay() {
 //  Backend processes CHUNK_SIZE=8 students per call and returns:
 //    { generated, total, complete, nextStartIndex }
 //  We call repeatedly until complete===true.
-function generateReports(className) {
+async function generateReports(className) {
   var btn = document.getElementById('genBtn');
   // Remarks are saved on the server; nothing is sent from the text boxes.
   if (isDirty()) { showToast('Save your remarks first', 'error'); return; }
   var comments = {};
   if (curReadiness && !curReadiness.ready) {
-    if (!confirm('This class is NOT complete:\n' + curReadiness.summaryText + '\n\nGenerate report cards anyway? Missing items will be blank on the PDFs.')) return;
-  } else if (!confirm('Generate report cards for every active student in ' + className + '?\n\nThis does NOT send anything to parents — it creates PDFs for admin review.')) return;
+    if (!(await askConfirm({ title: 'Class is not complete', message: 'This class is NOT complete:\n' + curReadiness.summaryText + '\n\nGenerate report cards anyway? Missing items will be blank on the PDFs.', confirmText: 'Generate anyway', danger: true }))) return;
+  } else if (!(await askConfirm({ title: 'Generate report cards', message: 'Generate report cards for every active student in ' + className + '?\n\nThis does NOT send anything to parents — it creates PDFs for admin review.', confirmText: 'Generate' }))) return;
   btn.disabled = true;
   btn.innerHTML = '<div class="spinner" style="width:14px;height:14px;border-width:2px;border-color:rgba(255,255,255,0.3);border-top-color:#fff"></div> Generating…';
   // We'll compute total from first response

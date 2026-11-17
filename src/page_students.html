@@ -1308,8 +1308,8 @@ function askRemove(adms) {
     $('mSheet').setAttribute('data-ids', adms.join(','));
     return;
   }
-  if (!confirm('Remove ' + label + '? They will be deactivated, not permanently deleted, and can be restored later if needed.')) return;
-  doRemove(adms);
+  askConfirm({ title: 'Remove student', message: 'Remove ' + label + '? They will be deactivated, not permanently deleted, and can be restored later if needed.', confirmText: 'Remove', danger: true })
+    .then(function (ok) { if (ok) doRemove(adms); });
 }
 
 function doRemove(adms) {

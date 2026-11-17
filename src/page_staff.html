@@ -440,8 +440,8 @@ document.getElementById('addStaffBtn').addEventListener('click', function() {
   if (editingEmail) { saveStaffEdit(); } else { saveStaff(); }
 });
 
-function deactivate(email) {
-  if (!confirm('Deactivate ' + email + '? They will immediately lose access to the gradebook.')) return;
+async function deactivate(email) {
+  if (!(await askConfirm({ title: 'Deactivate staff', message: 'Deactivate ' + email + '? They will immediately lose access to the gradebook.', confirmText: 'Deactivate', danger: true }))) return;
   google.script.run
     .withSuccessHandler(function(){ showToast('Staff deactivated','success'); loadStaff(); })
     .withFailureHandler(function(e){ showToast(e.message,'error'); })
@@ -522,8 +522,8 @@ function bulkAssignSubjects() {
     .addStaffSubjectAssignmentsBulk(email, assignments);
 }
 
-function removeAssignment(email, subject, cls) {
-  if (!confirm('Remove this assignment from ' + email + '?')) return;
+async function removeAssignment(email, subject, cls) {
+  if (!(await askConfirm({ title: 'Remove assignment', message: 'Remove this assignment from ' + email + '?', confirmText: 'Remove', danger: true }))) return;
   google.script.run
     .withSuccessHandler(function(){ showToast('Assignment removed','success'); loadAssignments(); loadStaff(); })
     .withFailureHandler(function(e){ showToast(e.message,'error'); })

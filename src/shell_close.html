@@ -97,7 +97,129 @@ function selectRating(btn, groupId, value, colorClass) {
 }
 
 // ── CONFIRMATION DIALOG ─────────────────────────────────────
-function confirmAction(msg, onConfirm) {
-  if (confirm(msg)) onConfirm();
+function _escHtml(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/**
+ * openModal({title, bodyHtml, maxWidth, dismissible, onDismiss})
+ * Returns a controller: setTitle, setBody, setButtons([{text, primary, danger, disabled, keepOpen, onClick}]),
+ * setDismissible(bool), close(), el, body.
+ * A button closes the modal after onClick unless keepOpen is true or onClick returns false.
+ */
+function openModal(opts) {
+  opts = opts || {};
+  var dismissible = opts.dismissible !== false;
+  var back = document.createElement('div');
+  back.className = 'modal-backdrop open';
+  back.style.zIndex = 1000;
+  back.innerHTML =
+    '<div class="modal" role="dialog" aria-modal="true" style="max-width:' + (opts.maxWidth || 480) + 'px;width:calc(100% - 32px);max-height:90vh;display:flex;flex-direction:column">' +
+      '<div class="modal-header"><div class="modal-title"></div><button type="button" class="modal-close" aria-label="Close">&times;</button></div>' +
+      '<div class="modal-body" style="overflow:auto"></div>' +
+      '<div class="modal-footer"></div>' +
+    '</div>';
+  document.body.appendChild(back);
+  var box = back.querySelector('.modal');
+  var titleEl = back.querySelector('.modal-title');
+  var bodyEl = back.querySelector('.modal-body');
+  var footEl = back.querySelector('.modal-footer');
+  var closeBtn = back.querySelector('.modal-close');
+  var closed = false;
+  var ctl = {};
+
+  function dismiss() {
+    if (!dismissible || closed) return;
+    ctl.close();
+    if (opts.onDismiss) opts.onDismiss();
+  }
+  function onKey(e) { if (e.key === 'Escape') { e.stopPropagation(); dismiss(); } }
+
+  ctl.el = box;
+  ctl.body = bodyEl;
+  ctl.setTitle = function (t) { titleEl.textContent = t || ''; };
+  ctl.setBody = function (h) { bodyEl.innerHTML = h; };
+  ctl.setDismissible = function (d) { dismissible = !!d; closeBtn.style.display = dismissible ? '' : 'none'; };
+  ctl.setButtons = function (btns) {
+    footEl.innerHTML = '';
+    (btns || []).forEach(function (b) {
+      var el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'btn ' + (b.primary ? 'btn-primary' : 'btn-outline');
+      if (b.danger) { el.style.background = '#c5221f'; el.style.borderColor = '#c5221f'; el.style.color = '#fff'; }
+      el.textContent = b.text;
+      if (b.disabled) el.disabled = true;
+      el.addEventListener('click', function () {
+        if (el.disabled) return;
+        var r = b.onClick ? b.onClick(ctl) : undefined;
+        if (r === false || b.keepOpen) return;
+        ctl.close();
+      });
+      footEl.appendChild(el);
+      if (b.focus) setTimeout(function () { el.focus(); }, 30);
+    });
+  };
+  ctl.close = function () {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('keydown', onKey, true);
+    back.remove();
+  };
+
+  ctl.setTitle(opts.title || '');
+  ctl.setBody(opts.bodyHtml || '');
+  ctl.setDismissible(dismissible);
+  closeBtn.addEventListener('click', dismiss);
+  back.addEventListener('mousedown', function (e) { if (e.target === back) dismiss(); });
+  document.addEventListener('keydown', onKey, true);
+  return ctl;
+}
+
+/** Promise<boolean>. message is plain text (line breaks kept). */
+function askConfirm(o) {
+  if (typeof o === 'string') o = { message: o };
+  return new Promise(function (resolve) {
+    var done = false;
+    function fin(v) { if (!done) { done = true; resolve(v); } }
+    var m = openModal({
+      title: o.title || 'Please confirm',
+      bodyHtml: '<div style="white-space:pre-wrap;line-height:1.5">' + _escHtml(o.message) + '</div>',
+      onDismiss: function () { fin(false); }
+    });
+    m.setButtons([
+      { text: o.cancelText || 'Cancel', onClick: function () { fin(false); } },
+      { text: o.confirmText || 'Confirm', primary: !o.danger, danger: !!o.danger, focus: true, onClick: function () { fin(true); } }
+    ]);
+  });
+}
+
+/** Promise<string|null>. null when cancelled. */
+function askText(o) {
+  o = o || {};
+  return new Promise(function (resolve) {
+    var done = false;
+    function fin(v) { if (!done) { done = true; resolve(v); } }
+    var m = openModal({
+      title: o.title || 'Enter a value',
+      bodyHtml: (o.message ? '<div style="white-space:pre-wrap;margin-bottom:10px">' + _escHtml(o.message) + '</div>' : '') +
+        '<input type="text" id="_askTextInput" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border,#dadce0);border-radius:6px;font:inherit" placeholder="' + _escHtml(o.placeholder || '') + '" value="' + _escHtml(o.value || '') + '">',
+      onDismiss: function () { fin(null); }
+    });
+    var inp = m.el.querySelector('#_askTextInput');
+    setTimeout(function () { inp.focus(); inp.select(); }, 30);
+    inp.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { fin(inp.value); m.close(); }
+    });
+    m.setButtons([
+      { text: 'Cancel', onClick: function () { fin(null); } },
+      { text: o.confirmText || 'OK', primary: true, onClick: function () { fin(inp.value); } }
+    ]);
+  });
+}
+
+/** Old callback style, now a custom modal. */
+function confirmAction(msg, onConfirm, opts) {
+  opts = opts || {};
+  askConfirm({ title: opts.title, message: msg, confirmText: opts.confirmText, danger: opts.danger }).then(function (ok) { if (ok) onConfirm(); });
 }
 </script>

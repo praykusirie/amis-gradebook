@@ -155,8 +155,8 @@
 function doLogout() {
   // Open Google sign-out in the top frame, then redirect back to the app
   // This clears the Google session for this browser tab
-  if (confirm('Sign out of AMIS Gradebook?')) {
-    window.top.location.href = 'https://accounts.google.com/Logout?continue=https://accounts.google.com/';
-  }
+  askConfirm({ title: 'Sign out', message: 'Sign out of AMIS Gradebook?', confirmText: 'Sign out' }).then(function (ok) {
+    if (ok) window.top.location.href = 'https://accounts.google.com/Logout?continue=https://accounts.google.com/';
+  });
 }
 </script>
