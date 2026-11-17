@@ -249,6 +249,7 @@ function generateReportCardsForClass(className, homeroomComments, startIndex) {
   var queueSh = getTab_(TAB.REPORTS_QUEUE);
   var now = new Date();
   var queueInserts = [];
+  var failedStudents = [];
   var generated = 0;
 
   for (var i = 0; i < chunk.length; i++) {
@@ -317,15 +318,15 @@ function generateReportCardsForClass(className, homeroomComments, startIndex) {
 
     } catch (e) {
       Logger.log('Report generation failed for ' + student.admissionNo + ': ' + e.message);
+      failedStudents.push(student.admissionNo + ' (' + student.firstName + ' ' + student.lastName + '): ' + e.message);
       // Continue with next student — don't break the entire batch
     }
   }
 
-  // Batch insert all queue entries
+  // Write queue entries: a regenerated report REPLACES the earlier row for the
+  // same student/year/term (no duplicates), and the header row is guaranteed.
   if (queueInserts.length > 0) {
-    var lastRow = queueSh.getLastRow();
-    queueSh.getRange(lastRow + 1, 1, queueInserts.length, COL.REPORTS_QUEUE.LENGTH)
-            .setValues(queueInserts);
+    upsertQueueRows_(queueInserts);
   }
 
   var nextStart = start + CHUNK_SIZE;
@@ -340,7 +341,8 @@ function generateReportCardsForClass(className, homeroomComments, startIndex) {
     complete: complete,
     nextStartIndex: complete ? total : nextStart,
     batchStart: start,
-    batchEnd: start + chunk.length
+    batchEnd: start + chunk.length,
+    failed: failedStudents
   };
 }
 
@@ -564,10 +566,15 @@ function getReportsAwaitingReview() {
   var data = td.data;
   var C = COL.REPORTS_QUEUE;
   var result = [];
+  var curYear = getCurrentAcademicYear_();
+  var curTerm = getCurrentTerm_();
 
   for (var i = 0; i < data.length; i++) {
     var status = String(data[i][C.STATUS]).trim();
-    if (status === 'Pending Review' || status === 'Approved') {
+    var rowYr = String(data[i][C.ACADEMIC_YEAR]).trim();
+    var rowTm = String(data[i][C.TERM]).trim();
+    if (rowYr !== curYear || rowTm !== curTerm) continue;
+    if (status === 'Pending Review' || status === 'Approved' || status === 'Sent') {
       var adm = String(data[i][C.ADMISSION_NO]).trim();
       var info = studentMap[adm] || { name: '(unknown)', className: '(unknown)' };
 
@@ -611,18 +618,25 @@ function approveReportCardBatch(className, term) {
     }
   }
 
+  // Same lock the sender and generation use, so approvals never collide with a send
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(30000); }
+  catch (lockErr) { throw new Error('Another send or generation is running. Try again in a moment.'); }
+  try {
   var td = readTabData_(TAB.REPORTS_QUEUE);
   var sh = td.sheet;
   var data = td.data;
   var C = COL.REPORTS_QUEUE;
   var now = new Date();
+  var curYear = getCurrentAcademicYear_();
 
   var count = 0;
   for (var i = 0; i < data.length; i++) {
     var admNo = String(data[i][C.ADMISSION_NO]).trim();
     var rowTerm = String(data[i][C.TERM]).trim();
+    var rowYear = String(data[i][C.ACADEMIC_YEAR]).trim();
     var status = String(data[i][C.STATUS]).trim();
-    if (rowTerm === term && status === 'Pending Review' && admInClass[admNo]) {
+    if (rowTerm === term && rowYear === curYear && status === 'Pending Review' && admInClass[admNo]) {
       var row = i + 2;
       sh.getRange(row, C.STATUS + 1).setValue('Approved');
       sh.getRange(row, C.APPROVED_BY + 1, 1, 2).setValues([[email, now]]);
@@ -633,6 +647,9 @@ function approveReportCardBatch(className, term) {
   SpreadsheetApp.flush();
   logAudit_(email, 'APPROVE_REPORTS', count + ' approved for ' + className + '/' + term);
   return { approved: count };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 
@@ -640,91 +657,7 @@ function approveReportCardBatch(className, term) {
 //  REPORT SENDING
 // ═══════════════════════════════════════════════════════════
 
-function sendTestReportCardEmail(admissionNo, testEmail) {
-  var email = Session.getActiveUser().getEmail();
-  var staff = lookupStaff_(email);
-  if (!staff || !staff.active) throw new Error('Access denied.');
-
-  if (!isValidEmail_(testEmail)) throw new Error('Invalid email address.');
-
-  var pdfUrl = findReportPdf_(admissionNo);
-  if (!pdfUrl) throw new Error('No report card PDF found for ' + admissionNo);
-
-  var pdfFile = DriveApp.getFileById(extractFileId_(pdfUrl));
-  var blob = pdfFile.getBlob();
-
-  MailApp.sendEmail({
-    to: testEmail,
-    subject: 'Test Report Card — ' + admissionNo,
-    body: 'This is a test email with the attached report card.',
-    attachments: [blob]
-  });
-
-  logAudit_(email, 'SEND_TEST_REPORT', admissionNo + ' -> ' + testEmail);
-  return { success: true };
-}
-
-function sendSingleApprovedReportCard(admissionNo) {
-  var email = Session.getActiveUser().getEmail();
-  var staff = lookupStaff_(email);
-  if (!staff || !staff.active) throw new Error('Access denied.');
-
-  // Find student's parent email
-  var td = readTabData_(TAB.STUDENTS);
-  var data = td.data;
-  var C = COL.STUDENTS;
-  var parentEmail = '';
-  var studentName = '';
-
-  for (var i = 0; i < data.length; i++) {
-    if (String(data[i][C.ADMISSION_NO]).trim() === String(admissionNo).trim()) {
-      parentEmail = String(data[i][C.PARENT_EMAIL]).trim();
-      studentName = String(data[i][C.FIRST_NAME]).trim() + ' ' + String(data[i][C.LAST_NAME]).trim();
-      break;
-    }
-  }
-
-  if (!parentEmail || !isValidEmail_(parentEmail)) {
-    return { success: false, error: 'No valid parent email for ' + admissionNo };
-  }
-
-  var pdfUrl = findReportPdf_(admissionNo);
-  if (!pdfUrl) return { success: false, error: 'No PDF found for ' + admissionNo };
-
-  try {
-    var pdfFile = DriveApp.getFileById(extractFileId_(pdfUrl));
-    var blob = pdfFile.getBlob();
-    var term = getCurrentTerm_();
-    var year = getCurrentAcademicYear_();
-
-    MailApp.sendEmail({
-      to: parentEmail,
-      subject: studentName + ' — ' + term + ' Report Card (' + year + ')',
-      body: 'Dear Parent/Guardian,\n\nPlease find attached the ' + term + ' report card for ' + studentName + '.\n\nKind regards,\nArusha Meru International School',
-      attachments: [blob]
-    });
-
-    // Update sent timestamp in Reports_Queue
-    var qTd = readTabData_(TAB.REPORTS_QUEUE);
-    var qData = qTd.data;
-    var qC = COL.REPORTS_QUEUE;
-    for (var q = 0; q < qData.length; q++) {
-      if (String(qData[q][qC.ADMISSION_NO]).trim() === String(admissionNo).trim() &&
-          String(qData[q][qC.STATUS]).trim() === 'Approved') {
-        var qRow = q + 2;
-        qTd.sheet.getRange(qRow, qC.STATUS + 1).setValue('Sent');
-        qTd.sheet.getRange(qRow, qC.SENT_AT + 1).setValue(new Date());
-        break;
-      }
-    }
-
-    logAudit_(email, 'SEND_REPORT', admissionNo + ' -> ' + parentEmail);
-    return { success: true, sentTo: parentEmail };
-
-  } catch (e) {
-    return { success: false, error: e.message };
-  }
-}
+// sendTestReportCardEmail and the batch sender live in 13_EmailSending.js
 
 function findReportPdf_(admissionNo) {
   var td = readTabData_(TAB.REPORTS_QUEUE);

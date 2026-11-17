@@ -654,6 +654,7 @@ function generateReports(className) {
   btn.innerHTML = '<div class="spinner" style="width:14px;height:14px;border-width:2px;border-color:rgba(255,255,255,0.3);border-top-color:#fff"></div> Generating…';
   // We'll compute total from first response
   var totalGenerated = 0;
+  var allFailed = [];
   var totalStudents = 0;
   var chunkSize = 8;
   var startTime = Date.now();
@@ -663,6 +664,7 @@ function generateReports(className) {
     google.script.run
       .withSuccessHandler(function(r) {
         totalGenerated += r.generated;
+        if (r.failed && r.failed.length) allFailed = allFailed.concat(r.failed);
         totalStudents = r.total;
         var totalBatches = Math.ceil(r.total / chunkSize);
         var currentBatch = Math.ceil(totalGenerated / chunkSize);
@@ -678,7 +680,11 @@ function generateReports(className) {
           // Small delay for the 100% animation to land, then show success
           setTimeout(function() {
             showOverlaySuccess(totalGenerated);
-            showToast(totalGenerated + ' report cards generated', 'success');
+            if (allFailed.length) {
+              showToast(totalGenerated + ' generated, but ' + allFailed.length + ' FAILED: ' + allFailed.slice(0, 3).join(' | ') + (allFailed.length > 3 ? ' …' : '') + '. Generate again to retry.', 'warning');
+            } else {
+              showToast(totalGenerated + ' report cards generated', 'success');
+            }
           }, 700);
         } else {
           // More chunks to process
