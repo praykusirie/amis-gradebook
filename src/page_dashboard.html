@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard — AMIS Gradebook</title>
+  <?!= include('styles'); ?>
+</head>
+<body>
+<div class="app-shell">
+  <?!= includeWithData('shell', shellData); ?>
+
+  <!-- ADMIN / HEAD OF PRIMARY DASHBOARD -->
+  <? if(shellData.staffRecord.isAdmin) { ?>
+
+  <div class="page-header">
+    <h1>School Overview</h1>
+    <p>Welcome back, <?= shellData.staffRecord.fullName ?>. Here's what's happening across all classes.</p>
+  </div>
+
+  <!-- Stat cards -->
+  <div class="stat-grid" id="statGrid">
+    <div class="stat-card">
+      <div class="stat-icon" style="background:#FDEAE9">
+        <svg viewBox="0 0 18 18" fill="none" stroke="#C8251A" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="6" r="3"/><path d="M1 16c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M14 10l2 2 2-2"/></svg>
+      </div>
+      <div class="stat-value" id="totalStudents">–</div>
+      <div class="stat-label">Total students</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon" style="background:#E8F0FE">
+        <svg viewBox="0 0 18 18" fill="none" stroke="#1A73E8" stroke-width="1.7" stroke-linecap="round"><rect x="2" y="3" width="14" height="12" rx="2"/><path d="M2 7h14"/><path d="M6 3v4M12 3v4"/></svg>
+      </div>
+      <div class="stat-value" id="totalClasses">–</div>
+      <div class="stat-label">Active classes</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon" style="background:#E8F5EE">
+        <svg viewBox="0 0 18 18" fill="none" stroke="#0F9D58" stroke-width="1.7" stroke-linecap="round"><circle cx="9" cy="9" r="7"/><path d="M9 5v4l3 3"/></svg>
+      </div>
+      <div class="stat-value" id="currentTerm">–</div>
+      <div class="stat-label">Current term</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon" style="background:#F0EAFB">
+        <svg viewBox="0 0 18 18" fill="none" stroke="#7B4FE4" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="2" width="12" height="14" rx="1"/><path d="M6 7h6M6 10h6M6 13h4"/></svg>
+      </div>
+      <div class="stat-value" id="currentYear">–</div>
+      <div class="stat-label">Academic year</div>
+    </div>
+  </div>
+
+  <!-- Class grid -->
+  <div class="section-label">All Classes</div>
+  <div class="card-grid" id="classGrid">
+    <div class="loading-state"><div class="spinner"></div> Loading classes…</div>
+  </div>
+
+  <!-- Recent audit activity -->
+  <div class="section-label" style="margin-top:32px">Recent Activity</div>
+  <div class="card" id="auditCard">
+    <div class="loading-state"><div class="spinner"></div></div>
+  </div>
+
+  <!-- Quick actions -->
+  <div class="section-label">Quick Actions</div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+    <a href="<?= shellData.baseUrl ?>?page=students" target="_top" class="btn btn-outline">
+      <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 14c0-3 2.7-5 6-5s6 2 6 5"/><path d="M11 3v6M14 6H8"/></svg>
+      Add Student
+    </a>
+    <a href="<?= shellData.baseUrl ?>?page=staff" target="_top" class="btn btn-outline">
+      <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="5" cy="4" r="2.5"/><path d="M1 13c0-2.5 1.8-4 4-4s4 1.5 4 4"/><path d="M11 6v6M14 9H8"/></svg>
+      Add Staff
+    </a>
+    <a href="<?= shellData.baseUrl ?>?page=settings" target="_top" class="btn btn-outline">
+      <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7.5" cy="7.5" r="2"/><path d="M7.5 1v1.5M7.5 12v1.5M1 7.5h1.5M12 7.5h1.5"/></svg>
+      Settings
+    </a>
+    <a href="<?= shellData.baseUrl ?>?page=review_reports" target="_top" class="btn btn-outline">
+      <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M1 7.5l4 4 9-9"/></svg>
+      Review Reports
+    </a>
+  </div>
+  <script>DASHBOARD_MODE = 'admin';</script>
+
+  <!-- HOMEROOM TEACHER DASHBOARD -->
+  <? } else if(shellData.staffRecord.isHomeroom) { ?>
+
+  <div class="page-header">
+    <h1>My Class</h1>
+    <p>Welcome back, <?= shellData.staffRecord.fullName ?>.</p>
+  </div>
+
+  <div class="stat-grid" id="homeroomStats">
+    <div class="loading-state"><div class="spinner"></div></div>
+  </div>
+
+  <div id="topStudentsSection"></div>
+
+  <div class="section-label">What would you like to do?</div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px" id="quickLinks">
+    <a href="<?= shellData.baseUrl ?>?page=students" target="_top" class="card" style="text-decoration:none;cursor:pointer;transition:box-shadow var(--t),border-color var(--t)">
+      <div style="width:36px;height:36px;border-radius:var(--r-md);background:#FDEAE9;display:flex;align-items:center;justify-content:center;margin-bottom:10px">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#C8251A" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 16c0-3.3 2.7-6 6-6s6 2.7 6 6"/></svg>
+      </div>
+      <div style="font-size:0.9rem;font-weight:600;color:var(--ink)">Student List</div>
+      <div style="font-size:0.78rem;color:var(--ink-muted);margin-top:3px">View and manage your class</div>
+    </a>
+    <a href="<?= shellData.baseUrl ?>?page=grade_numeric" target="_top" class="card" style="text-decoration:none;cursor:pointer;transition:box-shadow var(--t),border-color var(--t)">
+      <div style="width:36px;height:36px;border-radius:var(--r-md);background:#E8F0FE;display:flex;align-items:center;justify-content:center;margin-bottom:10px">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#1A73E8" stroke-width="1.7" stroke-linecap="round"><rect x="2" y="2" width="14" height="14" rx="2"/><path d="M6 9h6M9 6v6"/></svg>
+      </div>
+      <div style="font-size:0.9rem;font-weight:600;color:var(--ink)">Enter Grades</div>
+      <div style="font-size:0.78rem;color:var(--ink-muted);margin-top:3px">Academic subjects</div>
+    </a>
+    <a href="<?= shellData.baseUrl ?>?page=results" target="_top" class="card" style="text-decoration:none;cursor:pointer;transition:box-shadow var(--t),border-color var(--t)">
+      <div style="width:36px;height:36px;border-radius:var(--r-md);background:#E8F5EE;display:flex;align-items:center;justify-content:center;margin-bottom:10px">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#0F9D58" stroke-width="1.7" stroke-linecap="round"><path d="M3 14V10M7 14V5M11 14V8"/></svg>
+      </div>
+      <div style="font-size:0.9rem;font-weight:600;color:var(--ink)">Results</div>
+      <div style="font-size:0.78rem;color:var(--ink-muted);margin-top:3px">Rankings and averages</div>
+    </a>
+    <a href="<?= shellData.baseUrl ?>?page=generate_reports" target="_top" class="card" style="text-decoration:none;cursor:pointer;transition:box-shadow var(--t),border-color var(--t)">
+      <div style="width:36px;height:36px;border-radius:var(--r-md);background:#FEF5E7;display:flex;align-items:center;justify-content:center;margin-bottom:10px">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#E57C00" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="2" width="12" height="14" rx="1"/><path d="M7 7h4M7 10h4M7 13h2"/></svg>
+      </div>
+      <div style="font-size:0.9rem;font-weight:600;color:var(--ink)">Report Cards</div>
+      <div style="font-size:0.78rem;color:var(--ink-muted);margin-top:3px">Generate for your class</div>
+    </a>
+  </div>
+  <script>DASHBOARD_MODE = 'homeroom';</script>
+
+  <!-- SUBJECT / CPA TEACHER DASHBOARD -->
+  <? } else { ?>
+
+  <div class="page-header">
+    <h1>Welcome, <?= shellData.staffRecord.fullName ?></h1>
+    <p>Use the sidebar to navigate to grade entry or results.</p>
+  </div>
+
+  <div class="card" style="max-width:480px">
+    <div style="font-size:0.9rem;font-weight:600;color:var(--ink);margin-bottom:8px">Your assignments</div>
+    <div id="assignmentList"><div class="loading-state"><div class="spinner"></div></div></div>
+  </div>
+
+  <div id="topStudentsSection"></div>
+  <script>DASHBOARD_MODE = 'generic';</script>
+
+  <? } ?>
+
+  <?!= include('shell_close'); ?>
+</div>
+
+<script>
+// DASHBOARD_MODE is set by an inline <script> tag inside whichever
+// server-side branch above actually rendered — it is physically part
+// of that same rendered HTML block, so it is structurally impossible
+// for this to disagree with what the page actually shows.
+switch (DASHBOARD_MODE) {
+  case 'admin':    loadAdminDashboard(); break;
+  case 'homeroom': loadHomeroomDashboard(); break;
+  default:         loadSubjectTeacherDashboard();
+}
+
+function loadAdminDashboard() {
+  google.script.run
+    .withSuccessHandler(renderAdminDashboard)
+    .withFailureHandler(function(e){ showToast(e.message||'Failed to load dashboard', 'error'); })
+    .getAdminDashboardData();
+}
+
+function renderAdminDashboard(data) {
+  // Stats
+  document.getElementById('totalStudents').textContent = data.totalStudents || 0;
+  document.getElementById('totalClasses').textContent  = data.totalClasses  || 0;
+  document.getElementById('currentTerm').textContent   = data.currentTerm   || '–';
+  document.getElementById('currentYear').textContent   = data.academicYear  || '–';
+
+  // Class grid
+  var grid = document.getElementById('classGrid');
+  if (!data.classes || !data.classes.length) {
+    grid.innerHTML = '<div class="empty-state"><p>No classes found.</p></div>';
+    return;
+  }
+  grid.innerHTML = data.classes.map(function(c) {
+    var trackCls = c.track==='Numeric'?'pill-numeric':c.track==='Skill-4'?'pill-skill4':'pill-skill3';
+    var trackLabel = c.track==='Numeric'?'Academic':c.track==='Skill-4'?'Skill (4)':'Skill (3)';
+    var progPct = c.gradesProgress || 0;
+    var progColor = progPct>=80?'var(--green)':progPct>=40?'var(--amber)':'var(--brand)';
+    return '<div class="class-card">' +
+      '<div class="class-card-header">' +
+        '<div><div class="class-name">' + esc(c.className) + '</div>' +
+        '<div class="class-teacher">' + esc(c.homeroomTeacher||'No teacher assigned') + '</div></div>' +
+        '<span class="pill '+trackCls+'">'+trackLabel+'</span>' +
+      '</div>' +
+      '<div class="class-meta">' +
+        '<span class="class-count">' +
+          '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" style="display:inline;vertical-align:-1px;margin-right:3px"><circle cx="5" cy="4" r="2"/><path d="M1 11c0-2.2 1.8-4 4-4s4 1.8 4 4"/></svg>' +
+          c.studentCount + ' students' +
+        '</span>' +
+      '</div>' +
+      '<div class="progress-bar"><div class="progress-fill" style="width:'+progPct+'%;background:'+progColor+'"></div></div>' +
+      '<div style="font-size:0.69rem;color:var(--ink-faint);margin-top:5px">Monthly grades: '+progPct+'% entered</div>' +
+    '</div>';
+  }).join('');
+
+  // Audit log
+  var auditCard = document.getElementById('auditCard');
+  if (!data.recentActivity || !data.recentActivity.length) {
+    auditCard.innerHTML = '<div class="empty-state"><p>No recent activity.</p></div>';
+    return;
+  }
+  auditCard.innerHTML = '<div style="display:flex;flex-direction:column;gap:0">' +
+    data.recentActivity.map(function(a, i) {
+      return '<div style="display:flex;align-items:center;gap:12px;padding:10px 0;'+(i>0?'border-top:1px solid var(--rule)':'')+'">' +
+        '<div class="avatar av-' + avatarColor(a.email) + '" style="flex-shrink:0">' + initials(a.email.split('@')[0],'') + '</div>' +
+        '<div style="flex:1;min-width:0">' +
+          '<div style="font-size:0.82rem;font-weight:500;color:var(--ink)">' + esc(actionLabel(a.action)) + '</div>' +
+          '<div style="font-size:0.74rem;color:var(--ink-muted);margin-top:1px">' + esc(a.email) + ' · ' + formatTime(a.timestamp) + '</div>' +
+        '</div>' +
+      '</div>';
+    }).join('') +
+  '</div>';
+}
+
+function loadHomeroomDashboard() {
+  google.script.run
+    .withSuccessHandler(renderHomeroomDashboard)
+    .withFailureHandler(function(e){ showToast(e.message||'Failed to load', 'error'); })
+    .getHomeroomDashboardData();
+
+  loadTopStudents();
+}
+
+function renderHomeroomDashboard(data) {
+  var statsGrid = document.getElementById('homeroomStats');
+  if (!data) { statsGrid.innerHTML = '<div class="result-box error" style="display:block">Failed to load dashboard data.</div>'; return; }
+  statsGrid.innerHTML =
+    '<div class="stat-card">' +
+      '<div class="stat-icon" style="background:#FDEAE9"><svg viewBox="0 0 18 18" fill="none" stroke="#C8251A" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="5" r="3"/><path d="M1 16c0-3.3 2.7-6 6-6s6 2.7 6 6"/></svg></div>' +
+      '<div class="stat-value">' + (data.studentCount||0) + '</div>' +
+      '<div class="stat-label">Students in ' + esc(data.className||'your class') + '</div>' +
+    '</div>' +
+    '<div class="stat-card">' +
+      '<div class="stat-icon" style="background:#E8F5EE"><svg viewBox="0 0 18 18" fill="none" stroke="#0F9D58" stroke-width="1.7" stroke-linecap="round"><circle cx="9" cy="9" r="7"/><path d="M9 5v4l3 3"/></svg></div>' +
+      '<div class="stat-value">' + esc(data.currentTerm||'–') + '</div>' +
+      '<div class="stat-label">Current term</div>' +
+    '</div>' +
+    '<div class="stat-card">' +
+      '<div class="stat-icon" style="background:#E8F0FE"><svg viewBox="0 0 18 18" fill="none" stroke="#1A73E8" stroke-width="1.7" stroke-linecap="round"><path d="M3 14V10M7 14V5M11 14V8M15 14V2"/></svg></div>' +
+      '<div class="stat-value">' + (data.gradesProgress||0) + '%</div>' +
+      '<div class="stat-label">Monthly grades entered</div>' +
+    '</div>';
+}
+
+function loadSubjectTeacherDashboard() {
+  google.script.run
+    .withSuccessHandler(function(assignments) {
+      var el = document.getElementById('assignmentList');
+      if (!assignments || !assignments.length) {
+        el.innerHTML = '<div class="empty-state"><p>No assignments yet. Contact your administrator.</p></div>';
+        return;
+      }
+      el.innerHTML = assignments.map(function(a) {
+        return '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--rule)">' +
+          '<div style="font-size:0.86rem;font-weight:500;color:var(--ink)">' + esc(a.subjectName) + '</div>' +
+          '<span class="pill pill-blue">' + esc(a.className) + '</span>' +
+        '</div>';
+      }).join('');
+    })
+    .withFailureHandler(function(e){ document.getElementById('assignmentList').innerHTML='<p class="text-muted">Failed to load assignments.</p>'; })
+    .getMyAssignments();
+
+  loadTopStudents();
+}
+
+// ── TOP 5 STUDENTS PER SUBJECT (Homeroom + Generic dashboards) ──
+function loadTopStudents() {
+  google.script.run
+    .withSuccessHandler(renderTopStudents)
+    .withFailureHandler(function(){ /* silent — this is a bonus widget, not core */ })
+    .getMyTopStudentsBySubject();
+}
+
+function renderTopStudents(groups) {
+  var section = document.getElementById('topStudentsSection');
+  if (!section || !groups || !groups.length) { if (section) section.innerHTML=''; return; }
+
+  var html = '<div class="section-label">Top 5 — Your Subjects</div>';
+  html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px">';
+
+  groups.forEach(function(g) {
+    html += '<div class="card">';
+    html += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">' +
+      '<div style="font-size:0.86rem;font-weight:700;color:var(--ink)">' + esc(g.subjectName) + '</div>' +
+      '<span class="pill pill-blue" style="font-size:0.68rem">' + esc(g.className) + '</span>' +
+    '</div>';
+    g.topStudents.forEach(function(s, i) {
+      var rankCls = i===0?'rank-1':i===1?'rank-2':i===2?'rank-3':'rank-n';
+      html += '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;' + (i>0?'border-top:1px solid var(--rule)':'') + '">' +
+        '<div class="rank-badge ' + rankCls + '" style="width:22px;height:22px;font-size:0.68rem;flex-shrink:0">' + (i+1) + '</div>' +
+        '<div style="flex:1;font-size:0.82rem;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(s.name) + '</div>' +
+        '<div style="font-size:0.82rem;font-weight:700;color:var(--green)">' + s.average.toFixed(1) + '</div>' +
+      '</div>';
+    });
+    html += '</div>';
+  });
+
+  html += '</div>';
+  section.innerHTML = html;
+}
+
+// ── HELPERS ─────────────────────────────────────────────────
+function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function actionLabel(a) {
+  var labels = {
+    'ADD_STUDENT':'Student added','MIGRATE_STUDENTS':'Students imported',
+    'TRANSFER_STUDENT':'Student transferred','BUILD_TABS':'Tabs built',
+    'SEED_STATIC_DATA':'Data seeded','SET_TERM':'Term changed',
+    'SAVE_NUMERIC_SCORES':'Grades saved','SAVE_CPA_RATINGS':'CPA ratings saved',
+    'SAVE_SKILL_RATINGS':'Skill ratings saved','ADD_STAFF':'Staff added',
+    'FIX_COMPETENCIES':'Competencies updated','FIX_YEAR2C_STUDENTS':'Students corrected'
+  };
+  return labels[a] || a;
+}
+
+function formatTime(ts) {
+  if (!ts) return '';
+  var d = new Date(ts);
+  return isNaN(d)?ts:d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+}
+</script>
+</body>
+</html>

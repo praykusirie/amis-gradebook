@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Skill Ratings — AMIS Gradebook</title>
+  <?!= include('styles'); ?>
+  <style>
+    .skill-student-card {
+      background:var(--bg);
+      border:1px solid var(--rule);
+      border-radius:var(--r-lg);
+      margin-bottom:12px;
+      overflow:hidden;
+    }
+    .skill-student-header {
+      display:flex;
+      align-items:center;
+      gap:12px;
+      padding:14px 18px;
+      border-bottom:1px solid var(--rule);
+      background:var(--bg-page);
+      cursor:pointer;
+    }
+    .skill-student-header:hover { background:var(--rule); }
+    .skill-student-name { font-weight:600; font-size:0.9rem; color:var(--ink); flex:1; }
+    .skill-progress-text { font-size:0.74rem; color:var(--ink-muted); }
+    .skill-chevron { width:14px; height:14px; color:var(--ink-faint); transition:transform var(--t); }
+    .skill-student-card.collapsed .skill-chevron { transform:rotate(-90deg); }
+    .skill-student-card.collapsed .skill-body { display:none; }
+    .skill-body { padding:0; }
+
+    .comp-category {
+      padding:8px 18px 4px;
+      font-size:0.72rem;
+      font-weight:700;
+      text-transform:uppercase;
+      letter-spacing:0.06em;
+      color:var(--ink-faint);
+      background:var(--bg);
+      border-top:1px solid var(--rule);
+    }
+    .comp-category:first-child { border-top:none; }
+
+    .comp-row {
+      display:flex;
+      align-items:center;
+      gap:12px;
+      padding:8px 18px;
+      border-bottom:1px solid var(--rule);
+    }
+    .comp-row:last-child { border-bottom:none; }
+    .comp-name { flex:1; font-size:0.84rem; color:var(--ink-secondary); min-width:0; }
+
+    .save-bar {
+      position:sticky; bottom:0;
+      background:var(--bg);
+      border-top:1px solid var(--rule);
+      padding:12px 0;
+      display:flex; align-items:center; gap:12px;
+      margin-top:16px;
+    }
+
+    @media(max-width:600px) {
+      .comp-row { flex-direction:column; align-items:stretch; gap:6px; }
+      .rating-group { justify-content:flex-start; }
+    }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <?!= includeWithData('shell', shellData); ?>
+
+  <div class="page-header">
+    <h1>Skill Ratings</h1>
+    <p>Rate each student's competencies. Click a student to expand, select ratings, and save.</p>
+  </div>
+
+  <div style="margin-bottom:20px">
+    <label>Class</label>
+    <select id="selClass" onchange="loadSkill()" style="max-width:300px">
+      <option value="">Select class…</option>
+    </select>
+  </div>
+
+  <div id="ratingLegend" style="display:none;margin-bottom:16px"></div>
+
+  <div id="skillArea">
+    <div class="empty-state">
+      <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 36l12-12 9 9 15-21"/></svg>
+      <h3>Select a class</h3>
+      <p>Choose a Nursery, Junior, or Senior class to enter competency ratings.</p>
+    </div>
+  </div>
+
+  <?!= include('shell_close'); ?>
+</div>
+
+<script>
+var currentData = null;
+
+google.script.run
+  .withSuccessHandler(function(classes) {
+    var sel = document.getElementById('selClass');
+    (classes||[]).forEach(function(c) { sel.add(new Option(c, c)); });
+    if (classes && classes.length === 1) { sel.value = classes[0]; loadSkill(); }
+  })
+  .getMySkillClasses();
+
+function loadSkill() {
+  var cls = document.getElementById('selClass').value;
+  if (!cls) return;
+  document.getElementById('skillArea').innerHTML = '<div class="loading-state"><div class="spinner"></div> Loading ' + esc(cls) + '…</div>';
+
+  google.script.run
+    .withSuccessHandler(renderSkill)
+    .withFailureHandler(function(e) { document.getElementById('skillArea').innerHTML = '<div class="result-box error" style="display:block">' + esc(e.message) + '</div>'; })
+    .getSkillEntryData(cls);
+}
+
+function renderSkill(data) {
+  currentData = data;
+  if (!data.students || !data.students.length) {
+    document.getElementById('skillArea').innerHTML = '<div class="empty-state"><h3>No students</h3></div>';
+    return;
+  }
+
+  // Rating legend
+  var legendEl = document.getElementById('ratingLegend');
+  legendEl.style.display = 'flex';
+  if (data.track === 'Skill-3') {
+    legendEl.innerHTML = '<div style="display:flex;gap:20px;flex-wrap:wrap;font-size:0.84rem;color:var(--ink-muted);align-items:center">' +
+      '<span><span class="pill pill-red" style="font-size:0.78rem;padding:4px 10px">Em</span> Emerging</span>' +
+      '<span><span class="pill pill-amber" style="font-size:0.78rem;padding:4px 10px">Dev</span> Developing</span>' +
+      '<span><span class="pill pill-green" style="font-size:0.78rem;padding:4px 10px">Sec</span> Secure</span></div>';
+  } else {
+    legendEl.innerHTML = '<div style="display:flex;gap:20px;flex-wrap:wrap;font-size:0.84rem;color:var(--ink-muted);align-items:center">' +
+      '<span><span class="pill pill-red" style="font-size:0.78rem;padding:4px 10px">Em</span> Emerging</span>' +
+      '<span><span class="pill pill-amber" style="font-size:0.78rem;padding:4px 10px">Dev</span> Developing</span>' +
+      '<span><span class="pill pill-blue" style="font-size:0.78rem;padding:4px 10px">Meet</span> Meeting Expectations</span>' +
+      '<span><span class="pill pill-green" style="font-size:0.78rem;padding:4px 10px">Exc</span> Exceeding Expectations</span></div>';
+  }
+
+  // Group competencies by category
+  var compsByCategory = {};
+  var categoryOrder = [];
+  // Use the Subjects tab Category field — fall back to ungrouped
+  data.competencies.forEach(function(c) {
+    // The competency name is all we have from getSkillEntryData
+    // We'll group by a simple prefix heuristic or show flat
+    compsByCategory['All'] = compsByCategory['All'] || [];
+    compsByCategory['All'].push(c);
+  });
+  categoryOrder = Object.keys(compsByCategory);
+
+  // Build rating options based on track
+  var ratingOpts;
+  if (data.track === 'Skill-3') {
+    ratingOpts = [
+      { label:'Em', value:'Emerging', cls:'selected-em' },
+      { label:'Dev', value:'Developing', cls:'selected-dev' },
+      { label:'Sec', value:'Secure', cls:'selected-sec' }
+    ];
+  } else {
+    ratingOpts = [
+      { label:'Em', value:'Emerging', cls:'selected-em' },
+      { label:'Dev', value:'Developing', cls:'selected-dev' },
+      { label:'Meet', value:'Meeting Expectations', cls:'selected-meet' },
+      { label:'Exc', value:'Exceeding Expectations', cls:'selected-exc' }
+    ];
+  }
+
+  var html = '';
+
+  data.students.forEach(function(s, idx) {
+    var col = avatarColor(s.firstName + s.lastName);
+    var rated = 0;
+    var total = data.competencies.length;
+    data.competencies.forEach(function(c) { if (s.ratings[c]) rated++; });
+    var pct = total > 0 ? Math.round(rated / total * 100) : 0;
+
+    var expanded = idx === 0 ? '' : ' collapsed';
+
+    html += '<div class="skill-student-card' + expanded + '" data-adm="' + esc(s.admissionNo) + '">';
+
+    // Header
+    html += '<div class="skill-student-header" onclick="this.parentElement.classList.toggle(\'collapsed\')">';
+    html += '<div class="avatar av-' + col + '">' + initials(s.firstName, s.lastName) + '</div>';
+    html += '<div class="skill-student-name">' + esc(s.firstName) + ' ' + esc(s.lastName) + '</div>';
+    html += '<div class="skill-progress-text">' + rated + '/' + total + ' rated (' + pct + '%)</div>';
+    html += '<div class="progress-bar" style="width:60px;margin:0"><div class="progress-fill" style="width:' + pct + '%;background:' + (pct>=80?'var(--green)':pct>=40?'var(--amber)':'var(--brand)') + '"></div></div>';
+    html += '<svg class="skill-chevron" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6l3 3 3-3"/></svg>';
+    html += '</div>';
+
+    // Body
+    html += '<div class="skill-body">';
+
+    data.competencies.forEach(function(comp) {
+      var current = s.ratings[comp] || '';
+      var groupId = 'sk_' + s.admissionNo + '_' + comp.replace(/[^a-zA-Z0-9]/g, '');
+
+      html += '<div class="comp-row">';
+      html += '<div class="comp-name">' + esc(comp) + '</div>';
+      html += '<div class="rating-group" id="' + groupId + '" data-adm="' + esc(s.admissionNo) + '" data-comp="' + esc(comp) + '" data-value="' + esc(current) + '">';
+
+      ratingOpts.forEach(function(opt) {
+        var sel = current === opt.value ? opt.cls : '';
+        html += '<button type="button" class="rating-btn ' + sel + '" onclick="selectRating(this,\'' + groupId + '\',\'' + opt.value + '\',\'' + opt.cls + '\')">' + opt.label + '</button>';
+      });
+
+      html += '</div></div>';
+    });
+
+    html += '</div></div>';
+  });
+
+  // Save bar
+  html += '<div class="save-bar">' +
+    '<div style="flex:1"><div style="font-size:0.82rem;font-weight:600;color:var(--ink)">' + esc(data.className) + ' — Skill Ratings</div>' +
+    '<div style="font-size:0.74rem;color:var(--ink-muted)">' + data.students.length + ' students · ' + data.competencies.length + ' competencies · ' + esc(data.term) + '</div></div>' +
+    '<button class="btn btn-primary" id="saveSkillBtn" onclick="saveSkill(\'' + esc(data.className) + '\')">' +
+      '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 7l4 4 6-7"/></svg> Save all ratings</button>' +
+  '</div><div class="result-box" id="skillResult"></div>';
+
+  document.getElementById('skillArea').innerHTML = html;
+}
+
+function saveSkill(className) {
+  var btn = document.getElementById('saveSkillBtn');
+  var res = document.getElementById('skillResult');
+
+  var ratings = [];
+  document.querySelectorAll('.skill-body .rating-group').forEach(function(g) {
+    var val = g.dataset.value;
+    if (val) {
+      ratings.push({ admissionNo: g.dataset.adm, competency: g.dataset.comp, rating: val });
+    }
+  });
+
+  if (!ratings.length) { res.className='result-box warning'; res.textContent='No ratings selected.'; return; }
+
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner" style="width:14px;height:14px;border-width:2px;border-color:rgba(255,255,255,0.3);border-top-color:#fff"></div> Saving…';
+  res.className = 'result-box';
+
+  google.script.run
+    .withSuccessHandler(function(r) {
+      showToast(r.saved + ' skill ratings saved', 'success');
+      setTimeout(function(){ loadSkill(); }, 600);
+    })
+    .withFailureHandler(function(e) {
+      btn.disabled = false;
+      btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 7l4 4 6-7"/></svg> Save all ratings';
+      res.className = 'result-box error';
+      res.textContent = e.message || 'Failed to save.';
+    })
+    .saveSkillRatings(className, ratings);
+}
+
+function esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/'/g,'&#39;'); }
+</script>
+</body>
+</html>

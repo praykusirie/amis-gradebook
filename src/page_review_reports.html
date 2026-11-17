@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Review & Send — AMIS Gradebook</title>
+  <?!= include('styles'); ?>
+  <style>
+    /* ─── CLASS GRID (landing view) ──────────────────── */
+    .class-grid {
+      display:grid;
+      grid-template-columns:repeat(auto-fill, minmax(240px, 1fr));
+      gap:16px; margin-bottom:24px;
+    }
+    .class-card {
+      border:1px solid var(--rule);
+      border-radius:var(--r-lg);
+      padding:20px;
+      background:var(--bg);
+      cursor:pointer;
+      transition:box-shadow .15s, border-color .15s;
+    }
+    .class-card:hover {
+      border-color:var(--primary);
+      box-shadow:0 2px 8px rgba(0,0,0,.06);
+    }
+    .class-card-name { font-size:1rem; font-weight:700; color:var(--ink); }
+    .class-card-meta { font-size:0.78rem; color:var(--ink-muted); margin-top:4px; }
+    .class-card-stats { display:flex; gap:12px; margin-top:12px; flex-wrap:wrap; }
+    .class-card-stats .stat {
+      font-size:0.78rem; display:flex; align-items:center; gap:4px;
+    }
+    .class-card-stats .stat-count { font-weight:700; font-size:0.9rem; }
+    .dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+    .dot-amber { background:var(--amber); }
+    .dot-green { background:var(--green); }
+    .dot-blue  { background:var(--blue,#3b82f6); }
+
+    /* ─── BULK ACTION BAR ────────────────────────────── */
+    .bulk-bar {
+      display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+      padding:14px 20px;
+      background:var(--bg-raised, #f8fafc);
+      border:1px solid var(--rule);
+      border-radius:var(--r-lg);
+      margin-bottom:20px;
+    }
+    .bulk-bar label { font-size:0.84rem; font-weight:600; color:var(--ink); }
+    .bulk-bar .bulk-info { font-size:0.78rem; color:var(--ink-muted); flex:1; }
+
+    /* ─── DETAIL VIEW (inside a class) ───────────────── */
+    .detail-header {
+      display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+      margin-bottom:16px;
+    }
+    .back-btn {
+      display:inline-flex; align-items:center; gap:4px;
+      font-size:0.84rem; color:var(--primary);
+      cursor:pointer; background:none; border:none; padding:0;
+    }
+    .back-btn:hover { text-decoration:underline; }
+    .detail-title { font-size:1.1rem; font-weight:700; color:var(--ink); }
+    .detail-meta { font-size:0.78rem; color:var(--ink-muted); }
+
+    .test-send-card {
+      border:1.5px dashed var(--rule-strong);
+      border-radius:var(--r-lg);
+      padding:16px 20px;
+      margin-bottom:24px;
+      background:var(--bg);
+    }
+
+    /* ─── SEND PROGRESS ──────────────────────────────── */
+    .send-progress {
+      margin-top:14px; padding:16px;
+      border-radius:var(--r-lg);
+      background:var(--bg);
+      border:1px solid var(--rule);
+      display:none;
+    }
+    .send-progress.active { display:block; }
+    .send-stats {
+      display:flex; gap:24px; margin-top:10px; font-size:0.84rem;
+    }
+    .send-stats .stat-sent { color:var(--green); }
+    .send-stats .stat-remaining { color:var(--ink-muted); }
+    .send-stats .stat-failed { color:var(--red); }
+    .send-stats strong { display:block; font-size:1.1rem; }
+    .failed-list {
+      margin-top:8px; font-size:0.78rem; color:var(--red);
+      white-space:pre-wrap;
+    }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <?!= includeWithData('shell', shellData); ?>
+
+  <div class="page-header">
+    <h1>Review & Send Report Cards</h1>
+    <p>Review generated reports by class, approve them, then send to parents.</p>
+  </div>
+
+  <div id="mainArea">
+    <div class="loading-state"><div class="spinner"></div> Loading report card queue…</div>
+  </div>
+
+  <?!= include('shell_close'); ?>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════════════
+ *  STATE
+ * ═══════════════════════════════════════════════════════ */
+var ALL_REPORTS = [];        // raw array from backend
+var GROUPED     = {};        // { "Year 1A|||Term 1": { className, term, reports[] } }
+var CURRENT_VIEW = 'grid';   // 'grid' or 'detail'
+var CURRENT_KEY  = '';       // which class+term we're inside
+
+/* ═══════════════════════════════════════════════════════
+ *  LOAD
+ * ═══════════════════════════════════════════════════════ */
+loadQueue();
+
+function loadQueue() {
+  document.getElementById('mainArea').innerHTML =
+    '<div class="loading-state"><div class="spinner"></div> Loading…</div>';
+  google.script.run
+    .withSuccessHandler(onQueueLoaded)
+    .withFailureHandler(function(e) {
+      document.getElementById('mainArea').innerHTML =
+        '<div class="result-box error" style="display:block">' + esc(e.message) + '</div>';
+    })
+    .getReportsAwaitingReview();
+}
+
+function onQueueLoaded(reports) {
+  ALL_REPORTS = reports || [];
+  GROUPED = {};
+
+  ALL_REPORTS.forEach(function(r) {
+    var key = r.className + '|||' + r.term;
+    if (!GROUPED[key]) GROUPED[key] = { className: r.className, term: r.term, reports: [] };
+    GROUPED[key].reports.push(r);
+  });
+
+  if (CURRENT_VIEW === 'detail' && GROUPED[CURRENT_KEY]) {
+    renderDetail(CURRENT_KEY);
+  } else {
+    CURRENT_VIEW = 'grid';
+    renderGrid();
+  }
+}
+
+/* ═══════════════════════════════════════════════════════
+ *  GRID VIEW — class cards
+ * ═══════════════════════════════════════════════════════ */
+function renderGrid() {
+  CURRENT_VIEW = 'grid';
+  var area = document.getElementById('mainArea');
+  var keys = Object.keys(GROUPED).sort();
+
+  if (!keys.length) {
+    area.innerHTML =
+      '<div class="empty-state">' +
+        '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">' +
+          '<rect x="8" y="4" width="32" height="40" rx="3"/>' +
+          '<path d="M16 16h16M16 24h16M16 32h8"/>' +
+        '</svg>' +
+        '<h3>No report cards in the queue</h3>' +
+        '<p>Homeroom teachers generate report cards from the Generate page. Once generated, they appear here for your review.</p>' +
+      '</div>';
+    return;
+  }
+
+  // Compute totals across all classes
+  var totalPending = 0, totalApproved = 0;
+  keys.forEach(function(k) {
+    GROUPED[k].reports.forEach(function(r) {
+      if (r.status === 'Pending Review') totalPending++;
+      if (r.status === 'Approved') totalApproved++;
+    });
+  });
+
+  var html = '';
+
+  // ── BULK ACTION BAR ──
+  if (totalPending > 0 || totalApproved > 0) {
+    html += '<div class="bulk-bar">';
+    html += '<label>All streams</label>';
+    html += '<span class="bulk-info">' + keys.length + ' class(es) · ' +
+      totalPending + ' pending · ' + totalApproved + ' approved</span>';
+    if (totalPending > 0) {
+      html += '<button class="btn btn-primary btn-sm" onclick="approveAll()">' +
+        '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 7l4 4 6-7"/></svg>' +
+        ' Approve all ' + totalPending + ' pending</button>';
+    }
+    if (totalApproved > 0) {
+      html += '<button class="btn btn-outline btn-sm" style="color:var(--green);border-color:var(--green)" onclick="sendAll()">' +
+        '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 7l12-5-5 12-2-5z"/></svg>' +
+        ' Send all ' + totalApproved + ' approved</button>';
+    }
+    html += '</div>';
+  }
+
+  // ── CLASS CARDS ──
+  html += '<div class="class-grid">';
+  keys.forEach(function(key) {
+    var g = GROUPED[key];
+    var pending  = g.reports.filter(function(r) { return r.status === 'Pending Review'; }).length;
+    var approved = g.reports.filter(function(r) { return r.status === 'Approved'; }).length;
+    var sent     = g.reports.filter(function(r) { return r.status === 'Sent'; }).length;
+
+    html += '<div class="class-card" onclick="openClass(\'' + escAttr(key) + '\')">';
+    html += '<div class="class-card-name">' + esc(g.className) + '</div>';
+    html += '<div class="class-card-meta">' + esc(g.term) + ' · ' + g.reports.length + ' reports</div>';
+    html += '<div class="class-card-stats">';
+    if (pending > 0)  html += '<span class="stat"><span class="dot dot-amber"></span><span class="stat-count">' + pending + '</span> pending</span>';
+    if (approved > 0) html += '<span class="stat"><span class="dot dot-green"></span><span class="stat-count">' + approved + '</span> approved</span>';
+    if (sent > 0)     html += '<span class="stat"><span class="dot dot-blue"></span><span class="stat-count">' + sent + '</span> sent</span>';
+    html += '</div></div>';
+  });
+  html += '</div>';
+
+  // ── SEND PROGRESS (global) ──
+  html += '<div class="send-progress" id="progress-global">' +
+    '<strong>Sending to parents…</strong>' +
+    '<div class="progress-bar" style="margin-top:8px"><div class="progress-fill" id="bar-global" style="width:0%"></div></div>' +
+    '<div class="send-stats">' +
+      '<span class="stat-sent">Sent<strong id="stat-sent-global">0</strong></span>' +
+      '<span class="stat-remaining">Remaining<strong id="stat-rem-global">0</strong></span>' +
+      '<span class="stat-failed">Failed<strong id="stat-fail-global">0</strong></span>' +
+    '</div>' +
+    '<div class="failed-list" id="failed-global"></div>' +
+  '</div>';
+
+  area.innerHTML = html;
+}
+
+function openClass(key) {
+  CURRENT_KEY = key;
+  renderDetail(key);
+}
+
+/* ═══════════════════════════════════════════════════════
+ *  DETAIL VIEW — individual students in a class
+ * ═══════════════════════════════════════════════════════ */
+function renderDetail(key) {
+  CURRENT_VIEW = 'detail';
+  CURRENT_KEY = key;
+  var area = document.getElementById('mainArea');
+  var g = GROUPED[key];
+  if (!g) { renderGrid(); return; }
+
+  var gid = key.replace(/[^a-zA-Z0-9]/g, '');
+  var pending  = g.reports.filter(function(r) { return r.status === 'Pending Review'; }).length;
+  var approved = g.reports.filter(function(r) { return r.status === 'Approved'; }).length;
+
+  var html = '';
+
+  // ── HEADER + BACK ──
+  html += '<div class="detail-header">';
+  html += '<button class="back-btn" onclick="renderGrid()">' +
+    '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 2L4 8l6 6"/></svg>' +
+    ' All classes</button>';
+  html += '<div style="flex:1">';
+  html += '<div class="detail-title">' + esc(g.className) + ' — ' + esc(g.term) + '</div>';
+  html += '<div class="detail-meta">' + g.reports.length + ' reports · ' + pending + ' pending · ' + approved + ' approved</div>';
+  html += '</div>';
+
+  // Action buttons
+  html += '<div style="display:flex;gap:8px;flex-wrap:wrap">';
+  if (pending > 0) {
+    html += '<button class="btn btn-primary btn-sm" onclick="approveBatch(\'' + escAttr(g.className) + '\',\'' + escAttr(g.term) + '\')">' +
+      '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 7l4 4 6-7"/></svg>' +
+      ' Approve all ' + pending + '</button>';
+  }
+  if (approved > 0) {
+    var approvedAdms = JSON.stringify(g.reports.filter(function(r){return r.status==='Approved';}).map(function(r){return r.admissionNo;}));
+    html += '<button class="btn btn-outline btn-sm" style="color:var(--green);border-color:var(--green)" id="send-btn-' + gid + '" ' +
+      'onclick=\'sendBatch("' + escAttr(g.className) + '","' + escAttr(g.term) + '",' + approvedAdms.replace(/'/g,"\\'") + ',"' + gid + '")\'>' +
+      '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 7l12-5-5 12-2-5z"/></svg>' +
+      ' Send ' + approved + ' to parents</button>';
+  }
+  html += '</div></div>';
+
+  // ── TEST SEND ──
+  html += '<div class="test-send-card">' +
+    '<div style="display:flex;align-items:flex-start;gap:10px;margin-bottom:10px">' +
+      '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="var(--amber)" stroke-width="1.8" stroke-linecap="round" style="flex-shrink:0;margin-top:1px"><path d="M9 1l8 14H1L9 1z"/><path d="M9 7v3M9 12.5v.5"/></svg>' +
+      '<div>' +
+        '<div style="font-weight:600;font-size:0.9rem;color:var(--ink)">Test send</div>' +
+        '<div style="font-size:0.82rem;color:var(--ink-muted)">Send any report card below to your own email first, before sending to real parents.</div>' +
+      '</div>' +
+    '</div>' +
+    '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">' +
+      '<input type="email" id="testEmail" placeholder="your.email@arushameru.sc.tz" style="max-width:320px">' +
+      '<span style="font-size:0.78rem;color:var(--ink-faint)">Then click "Test" next to any student below.</span>' +
+    '</div>' +
+  '</div>';
+
+  // ── STUDENT TABLE ──
+  html += '<div class="table-wrap"><table><thead><tr>' +
+    '<th>Student</th><th>Status</th><th>Generated</th><th></th>' +
+  '</tr></thead><tbody>';
+
+  g.reports.forEach(function(r) {
+    var statusPill, statusCls;
+    if (r.status === 'Pending Review') { statusCls = 'pill-amber'; statusPill = 'Pending'; }
+    else if (r.status === 'Approved')  { statusCls = 'pill-green'; statusPill = 'Approved'; }
+    else if (r.status === 'Sent')      { statusCls = 'pill-blue';  statusPill = 'Sent'; }
+    else { statusCls = 'pill-gray'; statusPill = r.status; }
+
+    var col = avatarColor(r.studentName);
+    var parts = r.studentName.split(' ');
+    var initStr = initials(parts[0], parts[parts.length - 1]);
+
+    html += '<tr id="row-' + gid + '-' + r.admissionNo + '">' +
+      '<td class="primary"><div class="student-cell">' +
+        '<div class="avatar av-' + col + '" style="width:28px;height:28px;font-size:0.65rem">' + initStr + '</div>' +
+        '<div><span>' + esc(r.studentName) + '</span>' +
+        '<div style="font-size:0.72rem;color:var(--ink-muted)">' + esc(r.admissionNo) + '</div></div>' +
+      '</div></td>' +
+      '<td><span class="pill ' + statusCls + '">' + statusPill + '</span></td>' +
+      '<td style="font-size:0.78rem;color:var(--ink-muted)">' + esc(r.generatedAt) + '</td>' +
+      '<td style="white-space:nowrap">' +
+        '<a href="' + esc(r.pdfUrl) + '" target="_blank" class="btn btn-ghost btn-sm">View PDF</a>' +
+        '<button class="btn btn-ghost btn-sm" onclick="testSend(\'' + esc(r.admissionNo) + '\')">Test</button>' +
+      '</td>' +
+    '</tr>';
+  });
+
+  html += '</tbody></table></div>';
+
+  // ── SEND PROGRESS ──
+  html += '<div class="send-progress" id="progress-' + gid + '">' +
+    '<strong>Sending to parents…</strong>' +
+    '<div class="progress-bar" style="margin-top:8px"><div class="progress-fill" id="bar-' + gid + '" style="width:0%"></div></div>' +
+    '<div class="send-stats">' +
+      '<span class="stat-sent">Sent<strong id="stat-sent-' + gid + '">0</strong></span>' +
+      '<span class="stat-remaining">Remaining<strong id="stat-rem-' + gid + '">0</strong></span>' +
+      '<span class="stat-failed">Failed<strong id="stat-fail-' + gid + '">0</strong></span>' +
+    '</div>' +
+    '<div class="failed-list" id="failed-' + gid + '"></div>' +
+  '</div>';
+
+  area.innerHTML = html;
+}
+
+
+/* ═══════════════════════════════════════════════════════
+ *  ACTIONS
+ * ═══════════════════════════════════════════════════════ */
+
+function testSend(admissionNo) {
+  var testEmail = document.getElementById('testEmail').value.trim();
+  if (!testEmail) { showToast('Enter a test email address first', 'error'); return; }
+
+  showToast('Sending test email…', 'info');
+  google.script.run
+    .withSuccessHandler(function() { showToast('Test email sent to ' + testEmail, 'success'); })
+    .withFailureHandler(function(e) { showToast('Test send failed: ' + e.message, 'error'); })
+    .sendTestReportCardEmail(admissionNo, testEmail);
+}
+
+function approveBatch(className, term) {
+  if (!confirm('Approve all pending report cards for ' + className + ' (' + term + ')?\n\nThis does NOT send anything yet — just marks them as ready to send.')) return;
+
+  google.script.run
+    .withSuccessHandler(function(r) {
+      showToast(r.approved + ' report cards approved', 'success');
+      loadQueue();
+    })
+    .withFailureHandler(function(e) { showToast(e.message, 'error'); })
+    .approveReportCardBatch(className, term);
+}
+
+/* ── Approve ALL classes at once ── */
+function approveAll() {
+  var keys = Object.keys(GROUPED);
+  var totalPending = 0;
+  keys.forEach(function(k) {
+    GROUPED[k].reports.forEach(function(r) {
+      if (r.status === 'Pending Review') totalPending++;
+    });
+  });
+
+  if (!confirm('Approve ALL ' + totalPending + ' pending report cards across ' + keys.length + ' class(es)?\n\nThis does NOT send anything yet.')) return;
+
+  var remaining = keys.length;
+  var totalApproved = 0;
+
+  keys.forEach(function(key) {
+    var g = GROUPED[key];
+    var hasPending = g.reports.some(function(r) { return r.status === 'Pending Review'; });
+    if (!hasPending) { remaining--; if (remaining === 0) doneApproveAll(totalApproved); return; }
+
+    google.script.run
+      .withSuccessHandler(function(r) {
+        totalApproved += (r.approved || 0);
+        remaining--;
+        if (remaining === 0) doneApproveAll(totalApproved);
+      })
+      .withFailureHandler(function(e) {
+        remaining--;
+        if (remaining === 0) doneApproveAll(totalApproved);
+      })
+      .approveReportCardBatch(g.className, g.term);
+  });
+}
+
+function doneApproveAll(count) {
+  showToast(count + ' report cards approved across all classes', 'success');
+  loadQueue();
+}
+
+/* ── Send a single class batch ── */
+async function sendBatch(className, term, admissionNos, gid) {
+  if (!confirm('Send ' + admissionNos.length + ' report card(s) to REAL PARENT EMAIL ADDRESSES for ' + className + ' (' + term + ')?\n\nThis cannot be undone.')) return;
+
+  await doSend(admissionNos, gid);
+  setTimeout(loadQueue, 2000);
+}
+
+/* ── Send ALL approved across every class ── */
+async function sendAll() {
+  var allApproved = [];
+  ALL_REPORTS.forEach(function(r) {
+    if (r.status === 'Approved') allApproved.push(r.admissionNo);
+  });
+
+  if (!allApproved.length) { showToast('No approved reports to send', 'error'); return; }
+  if (!confirm('Send ' + allApproved.length + ' approved report card(s) to REAL PARENT EMAIL ADDRESSES across all classes?\n\nThis cannot be undone.')) return;
+
+  await doSend(allApproved, 'global');
+  setTimeout(loadQueue, 2000);
+}
+
+/* ── Shared send loop with progress ── */
+async function doSend(admissionNos, gid) {
+  var progressBox = document.getElementById('progress-' + gid);
+  var bar         = document.getElementById('bar-' + gid);
+  var statSent    = document.getElementById('stat-sent-' + gid);
+  var statRem     = document.getElementById('stat-rem-' + gid);
+  var statFail    = document.getElementById('stat-fail-' + gid);
+  var failedList  = document.getElementById('failed-' + gid);
+  var sendBtn     = document.getElementById('send-btn-' + gid);
+
+  if (sendBtn) sendBtn.disabled = true;
+  if (progressBox) progressBox.classList.add('active');
+  if (statRem) statRem.textContent = admissionNos.length;
+
+  var sentCount = 0;
+  var failed = [];
+
+  for (var i = 0; i < admissionNos.length; i++) {
+    try {
+      await sendOnePromise(admissionNos[i]);
+      sentCount++;
+      // Update pill in detail view if visible
+      var rowEl = document.getElementById('row-' + gid + '-' + admissionNos[i]);
+      if (rowEl) {
+        var pill = rowEl.querySelector('.pill');
+        if (pill) { pill.className = 'pill pill-blue'; pill.textContent = 'Sent'; }
+      }
+    } catch(err) {
+      failed.push(admissionNos[i] + ': ' + (err.message || String(err)));
+    }
+
+    var processed = sentCount + failed.length;
+    var pct = Math.round((processed / admissionNos.length) * 100);
+    if (bar) bar.style.width = pct + '%';
+    if (statSent) statSent.textContent = sentCount;
+    if (statRem)  statRem.textContent = admissionNos.length - processed;
+    if (statFail) statFail.textContent = failed.length;
+    if (failed.length && failedList) failedList.textContent = failed.join('\n');
+  }
+
+  if (sendBtn) sendBtn.style.display = 'none';
+  showToast(sentCount + ' report cards sent to parents', sentCount > 0 ? 'success' : 'error');
+}
+
+function sendOnePromise(admissionNo) {
+  return new Promise(function(resolve, reject) {
+    google.script.run
+      .withSuccessHandler(resolve)
+      .withFailureHandler(reject)
+      .sendSingleApprovedReportCard(admissionNo);
+  });
+}
+
+/* ═══════════════════════════════════════════════════════
+ *  HELPERS
+ * ═══════════════════════════════════════════════════════ */
+function esc(s) {
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/'/g,'&#39;').replace(/"/g,'&quot;');
+}
+function escAttr(s) {
+  return esc(s).replace(/\\/g,'\\\\');
+}
+</script>
+</body>
+</html>

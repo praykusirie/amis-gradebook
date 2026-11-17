@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CPA Grades — AMIS Gradebook</title>
+  <?!= include('styles'); ?>
+  <style>
+    .cpa-subject-card {
+      background:var(--bg);
+      border:1px solid var(--rule);
+      border-radius:var(--r-lg);
+      margin-bottom:20px;
+      overflow:hidden;
+    }
+    .cpa-subject-header {
+      display:flex;
+      align-items:center;
+      gap:10px;
+      padding:14px 18px;
+      background:var(--bg-page);
+      border-bottom:1px solid var(--rule);
+      cursor:pointer;
+      user-select:none;
+    }
+    .cpa-subject-header:hover { background:var(--rule); }
+    .cpa-subject-icon {
+      width:32px; height:32px;
+      border-radius:var(--r-md);
+      display:flex; align-items:center; justify-content:center;
+      font-size:1rem;
+      flex-shrink:0;
+    }
+    .cpa-subject-icon.music { background:#F3E8FF; color:#7B4FE4; }
+    .cpa-subject-icon.art   { background:#FEF5E7; color:#E57C00; }
+    .cpa-subject-icon.pe    { background:#E8F5EE; color:#0F9D58; }
+    .cpa-subject-name { font-weight:700; font-size:0.92rem; color:var(--ink); flex:1; }
+    .cpa-subject-count { font-size:0.76rem; color:var(--ink-muted); }
+    .cpa-chevron { width:16px; height:16px; color:var(--ink-faint); transition:transform var(--t); }
+    .cpa-subject-card.collapsed .cpa-chevron { transform:rotate(-90deg); }
+    .cpa-subject-card.collapsed .cpa-subject-body { display:none; }
+
+    .cpa-subject-body { padding:0; }
+
+    /* Each student block within a subject */
+    .cpa-student-block {
+      border-bottom:1px solid var(--rule);
+      padding:14px 18px;
+    }
+    .cpa-student-block:last-child { border-bottom:none; }
+
+    .cpa-student-info {
+      display:flex;
+      align-items:center;
+      gap:10px;
+      margin-bottom:10px;
+    }
+    .cpa-student-name { font-weight:600; font-size:0.88rem; color:var(--ink); }
+    .cpa-student-num { font-size:0.76rem; color:var(--ink-faint); }
+
+    /* Individual criterion row */
+    .cpa-criterion-row {
+      display:flex;
+      align-items:center;
+      gap:12px;
+      padding:6px 0 6px 42px; /* indent past avatar */
+    }
+    .cpa-criterion-name {
+      flex:1;
+      font-size:0.84rem;
+      color:var(--ink-secondary);
+      min-width:0;
+    }
+
+    .save-bar {
+      position:sticky; bottom:0;
+      background:var(--bg);
+      border-top:1px solid var(--rule);
+      padding:12px 0;
+      display:flex; align-items:center; gap:12px;
+      margin-top:16px;
+    }
+
+    @media(max-width:600px) {
+      .cpa-criterion-row {
+        flex-direction:column;
+        align-items:flex-start;
+        gap:6px;
+        padding-left:0;
+      }
+      .cpa-criterion-row .rating-group { align-self:stretch; justify-content:flex-start; }
+    }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <?!= includeWithData('shell', shellData); ?>
+
+  <div class="page-header">
+    <h1>Creative & Performing Arts</h1>
+    <p>Rate each student on every criterion individually. Each subject has 3 criteria — tap a rating to select it, save anytime.</p>
+  </div>
+
+  <div style="margin-bottom:20px">
+    <label>Class</label>
+    <select id="selClass" onchange="loadCpa()" style="max-width:300px">
+      <option value="">Select class…</option>
+    </select>
+  </div>
+
+  <!-- Rating legend with larger pills -->
+  <div style="display:flex;gap:20px;flex-wrap:wrap;margin-bottom:16px;font-size:0.84rem;color:var(--ink-muted);align-items:center">
+    <span><span class="pill pill-red" style="font-size:0.78rem;padding:4px 10px">NI</span> Needs Improvement</span>
+    <span><span class="pill pill-amber" style="font-size:0.78rem;padding:4px 10px">Dev</span> Developing</span>
+    <span><span class="pill pill-green" style="font-size:0.78rem;padding:4px 10px">Pro</span> Proficient</span>
+  </div>
+
+  <div id="cpaArea">
+    <div class="empty-state">
+      <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="24" cy="24" r="18"/><path d="M24 14v10l7 7"/></svg>
+      <h3>Select a class</h3>
+      <p>Choose a class to enter CPA ratings. Year 1–2 take Art and PE; Year 3–6 take Music, Art, and PE.</p>
+    </div>
+  </div>
+
+  <?!= include('shell_close'); ?>
+</div>
+
+<script>
+google.script.run
+  .withSuccessHandler(function(classes) {
+    var sel = document.getElementById('selClass');
+    (classes||[]).forEach(function(c) { sel.add(new Option(c, c)); });
+    if (classes && classes.length === 1) { sel.value = classes[0]; loadCpa(); }
+  })
+  .withFailureHandler(function(e){ showToast(e.message||'Failed to load classes','error'); })
+  .getMyCpaClasses();
+
+function loadCpa() {
+  var cls = document.getElementById('selClass').value;
+  if (!cls) return;
+  document.getElementById('cpaArea').innerHTML = '<div class="loading-state"><div class="spinner"></div> Loading ' + esc(cls) + '…</div>';
+
+  google.script.run
+    .withSuccessHandler(renderCpa)
+    .withFailureHandler(function(e) { document.getElementById('cpaArea').innerHTML = '<div class="result-box error" style="display:block">' + esc(e.message) + '</div>'; })
+    .getCpaEntryDataV2(cls);
+}
+
+var SUBJECT_ICONS = {
+  'Music': { emoji: '♪', cls: 'music' },
+  'Art':   { emoji: '🎨', cls: 'art' },
+  'PE':    { emoji: '⚽', cls: 'pe' }
+};
+
+function renderCpa(data) {
+  if (!data || !data.students || !data.students.length) {
+    document.getElementById('cpaArea').innerHTML = '<div class="empty-state"><h3>No students</h3></div>';
+    return;
+  }
+
+  var subjects = data.subjects;
+  var descriptors = data.descriptors;
+  var students = data.students;
+
+  var ratingOpts = [
+    { label:'NI',  value:'Needs Improvement', cls:'selected-ni' },
+    { label:'Dev', value:'Developing',        cls:'selected-dev' },
+    { label:'Pro', value:'Proficient',        cls:'selected-pro' }
+  ];
+
+  var html = '';
+
+  // One card per subject, with all students and criteria inside
+  subjects.forEach(function(subj) {
+    var criteria = descriptors[subj] || [];
+    var icon = SUBJECT_ICONS[subj] || { emoji: '●', cls: 'music' };
+
+    // Count how many ratings are filled for this subject
+    var ratedCount = 0;
+    var totalSlots = students.length * criteria.length;
+    students.forEach(function(s) {
+      criteria.forEach(function(cr) {
+        if (s.ratings[subj + '|' + cr]) ratedCount++;
+      });
+    });
+    var pct = totalSlots > 0 ? Math.round(ratedCount / totalSlots * 100) : 0;
+
+    html += '<div class="cpa-subject-card">';
+
+    // Subject header
+    html += '<div class="cpa-subject-header" onclick="this.parentElement.classList.toggle(\'collapsed\')">';
+    html += '<div class="cpa-subject-icon ' + icon.cls + '">' + icon.emoji + '</div>';
+    html += '<div class="cpa-subject-name">' + esc(subj) + '</div>';
+    html += '<div class="cpa-subject-count">' + ratedCount + '/' + totalSlots + ' (' + pct + '%)</div>';
+    html += '<div class="progress-bar" style="width:60px;margin:0"><div class="progress-fill" style="width:' + pct + '%;background:' + (pct>=80?'var(--green)':pct>=40?'var(--amber)':'var(--brand)') + '"></div></div>';
+    html += '<svg class="cpa-chevron" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6l3 3 3-3"/></svg>';
+    html += '</div>';
+
+    // Body: students with per-criterion rows
+    html += '<div class="cpa-subject-body">';
+
+    students.forEach(function(s, idx) {
+      var col = avatarColor(s.firstName + s.lastName);
+
+      html += '<div class="cpa-student-block">';
+
+      // Student name row
+      html += '<div class="cpa-student-info">';
+      html += '<div class="avatar av-' + col + '" style="width:30px;height:30px;font-size:0.65rem">' + initials(s.firstName, s.lastName) + '</div>';
+      html += '<div class="cpa-student-name">' + esc(s.firstName) + ' ' + esc(s.lastName) + '</div>';
+      html += '<div class="cpa-student-num">#' + (idx+1) + '</div>';
+      html += '</div>';
+
+      // One row per criterion
+      criteria.forEach(function(cr) {
+        var fullKey = subj + '|' + cr;
+        var current = s.ratings[fullKey] || '';
+        var groupId = 'cpa_' + s.admissionNo + '_' + subj.replace(/\s/g,'') + '_' + cr.replace(/[^a-zA-Z0-9]/g, '');
+
+        html += '<div class="cpa-criterion-row">';
+        html += '<div class="cpa-criterion-name">' + esc(cr) + '</div>';
+        html += '<div class="rating-group" id="' + groupId + '" data-adm="' + esc(s.admissionNo) + '" data-subj="' + esc(subj) + '" data-criterion="' + esc(cr) + '" data-value="' + esc(current) + '">';
+
+        ratingOpts.forEach(function(opt) {
+          var sel = current === opt.value ? opt.cls : '';
+          html += '<button type="button" class="rating-btn ' + sel + '" onclick="selectRating(this,\'' + groupId + '\',\'' + opt.value + '\',\'' + opt.cls + '\')">' + opt.label + '</button>';
+        });
+
+        html += '</div></div>';
+      });
+
+      html += '</div>'; // student-block
+    });
+
+    html += '</div>'; // subject-body
+    html += '</div>'; // subject-card
+  });
+
+  // Count total criteria across all subjects
+  var totalCriteria = 0;
+  subjects.forEach(function(subj) { totalCriteria += (descriptors[subj]||[]).length; });
+
+  html += '<div class="save-bar">' +
+    '<div style="flex:1"><div style="font-size:0.82rem;font-weight:600;color:var(--ink)">' + esc(data.className) + ' — CPA Ratings</div>' +
+    '<div style="font-size:0.74rem;color:var(--ink-muted)">' + students.length + ' students · ' + totalCriteria + ' criteria across ' + subjects.join(', ') + ' · ' + esc(data.term) + '</div></div>' +
+    '<button class="btn btn-primary btn-lg" id="saveCpaBtn" onclick="saveCpa(\'' + esc(data.className) + '\')">' +
+      '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 7l4 4 6-7"/></svg> Save all ratings</button>' +
+  '</div><div class="result-box" id="cpaResult"></div>';
+
+  document.getElementById('cpaArea').innerHTML = html;
+}
+
+function saveCpa(className) {
+  var btn = document.getElementById('saveCpaBtn');
+  var res = document.getElementById('cpaResult');
+
+  var ratings = [];
+  document.querySelectorAll('.rating-group[data-criterion]').forEach(function(g) {
+    var val = g.dataset.value;
+    if (val) {
+      ratings.push({
+        admissionNo: g.dataset.adm,
+        subject:     g.dataset.subj,
+        criterion:   g.dataset.criterion,
+        rating:      val
+      });
+    }
+  });
+
+  if (!ratings.length) { res.className='result-box warning'; res.style.display='block'; res.textContent='No ratings selected yet.'; return; }
+
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner" style="width:14px;height:14px;border-width:2px;border-color:rgba(255,255,255,0.3);border-top-color:#fff"></div> Saving…';
+  res.className = 'result-box';
+
+  google.script.run
+    .withSuccessHandler(function(r) {
+      showToast(r.saved + ' CPA criterion ratings saved', 'success');
+      setTimeout(loadCpa, 600);
+    })
+    .withFailureHandler(function(e) {
+      btn.disabled = false;
+      btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 7l4 4 6-7"/></svg> Save all ratings';
+      res.className = 'result-box error'; res.style.display = 'block';
+      res.textContent = e.message || 'Failed to save.';
+    })
+    .saveCpaRatingsV2(className, ratings);
+}
+
+function esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/'/g,'&#39;'); }
+</script>
+</body>
+</html>

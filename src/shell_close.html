@@ -1,0 +1,103 @@
+</div><!-- /content -->
+
+<script>
+// ── SIDEBAR ────────────────────────────────────────────────
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('open');
+  document.getElementById('sidebarBackdrop').classList.toggle('open');
+}
+function closeSidebar() {
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('sidebarBackdrop').classList.remove('open');
+}
+
+// ── PAGE LOADING OVERLAY ─────────────────────────────────────
+// Every nav link is a real page navigation (target="_top"), so
+// there's no SPA transition to hook into. Showing this overlay
+// the instant a nav link is clicked gives immediate feedback
+// while the browser fetches and renders the next page — pure
+// CSS/DOM, no extra network calls, so it costs nothing.
+document.querySelectorAll('.nav-item[href]').forEach(function(link) {
+  link.addEventListener('click', function() {
+    document.getElementById('pageLoadingOverlay').classList.add('active');
+  });
+});
+
+// ── CURRENT TERM in sidebar ────────────────────────────────
+google.script.run
+  .withSuccessHandler(function(t){ var el=document.getElementById('sidebarTerm'); if(el) el.textContent=t; })
+  .getCurrentTerm();
+
+// ── TOAST SYSTEM ───────────────────────────────────────────
+function showToast(msg, type) {
+  type = type || 'success';
+  var icons = {
+    success: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 8l4 4 8-8"/></svg>',
+    error:   '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+    info:    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 7v4M8 5.5v.5"/></svg>'
+  };
+  var t = document.createElement('div');
+  t.className = 'toast toast-' + type;
+  t.innerHTML = (icons[type]||icons.info) + '<span>' + msg + '</span>';
+  document.getElementById('toastContainer').appendChild(t);
+  setTimeout(function(){ t.style.opacity='0'; t.style.transition='opacity 0.3s'; setTimeout(function(){ t.remove(); }, 320); }, 3200);
+}
+
+// ── AVATAR COLOR MAP ───────────────────────────────────────
+function avatarColor(str) {
+  var colors = ['red','blue','green','purple','amber','teal','pink','indigo'];
+  var h = 0;
+  for (var i=0; i<str.length; i++) h = (h*31 + str.charCodeAt(i)) | 0;
+  return colors[Math.abs(h) % colors.length];
+}
+
+function initials(first, last) {
+  return ((first||'').charAt(0) + (last||'').charAt(0)).toUpperCase() || '?';
+}
+
+// ── GRADE PREVIEW ──────────────────────────────────────────
+function scoreToGrade(score) {
+  var n = parseFloat(score);
+  if (isNaN(n) || score==='' || score===null) return {grade:'–', cls:'grade-blank'};
+  if (n>=90) return {grade:'A*', cls:'grade-astar'};
+  if (n>=80) return {grade:'A',  cls:'grade-a'};
+  if (n>=70) return {grade:'B',  cls:'grade-b'};
+  if (n>=60) return {grade:'C',  cls:'grade-c'};
+  if (n>=50) return {grade:'D',  cls:'grade-d'};
+  if (n>=40) return {grade:'E',  cls:'grade-e'};
+  return {grade:'U', cls:'grade-u'};
+}
+
+function updateScoreInput(input) {
+  var val = input.value.trim();
+  var n = parseFloat(val);
+  input.classList.remove('s-high','s-mid','s-low');
+  if (!isNaN(n) && val !== '') {
+    if (n >= 70) input.classList.add('s-high');
+    else if (n >= 50) input.classList.add('s-mid');
+    else input.classList.add('s-low');
+  }
+  // Update grade preview in the same row
+  var row = input.closest('tr');
+  if (!row) return;
+  var preview = row.querySelector('.grade-preview');
+  if (!preview) return;
+  var g = scoreToGrade(val);
+  preview.textContent = g.grade;
+  preview.className = 'grade-preview ' + g.cls;
+}
+
+// ── RATING BUTTONS ─────────────────────────────────────────
+function selectRating(btn, groupId, value, colorClass) {
+  var group = document.getElementById(groupId);
+  if (!group) return;
+  group.querySelectorAll('.rating-btn').forEach(function(b){ b.className='rating-btn'; });
+  btn.classList.add(colorClass);
+  group.dataset.value = value;
+}
+
+// ── CONFIRMATION DIALOG ─────────────────────────────────────
+function confirmAction(msg, onConfirm) {
+  if (confirm(msg)) onConfirm();
+}
+</script>

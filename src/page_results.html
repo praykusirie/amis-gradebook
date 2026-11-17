@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Results — AMIS Gradebook</title>
+  <?!= include('styles'); ?>
+  <style>
+    /* Colours for marks: number and grade letter always accompany the tint */
+    :root {
+      --t-good:#0A7A40; --t-good-bg:#E6F4EC;
+      --t-mid:#9A5500;  --t-mid-bg:#FEF3E0;
+      --t-low:#B3241A;  --t-low-bg:#FCE8E6;
+      --t-none:#ADADAD; --t-none-bg:#F1EFEC;
+    }
+    #resultsRoot { container-type:inline-size; container-name:res; min-width:0; }
+
+    .res-top { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; margin-bottom:14px; }
+    .res-top .pick { flex:1; min-width:160px; max-width:340px; }
+    .res-top .export { display:none; align-items:center; gap:4px; }
+    .res-top .export.show { display:flex; }
+    #selClass { min-height:44px; font-size:16px; }
+
+    .res-meta { font-size:0.82rem; color:var(--ink-muted); margin-bottom:12px; }
+    .res-meta b { color:var(--ink); font-weight:600; }
+
+    /* Summary */
+    .sum { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px; }
+    @container res (min-width:700px) { .sum { grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:12px; } }
+    .tile { background:var(--bg); border:1px solid var(--rule); border-radius:var(--r-lg); padding:10px 12px; min-width:0; }
+    .tile .k { font-size:0.68rem; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; color:var(--ink-muted); }
+    .tile .v { font-weight:700; font-size:1.5rem; line-height:1.2; font-variant-numeric:tabular-nums; margin-top:2px; }
+    .tile .v.txt { font-size:1rem; padding-top:5px; overflow-wrap:anywhere; }
+    .tile .s { font-size:0.72rem; color:var(--ink-muted); }
+    .dist { background:var(--bg); border:1px solid var(--rule); border-radius:var(--r-lg); padding:10px 12px; margin-bottom:16px; }
+    .dist .k { font-size:0.68rem; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; color:var(--ink-muted); }
+    .dist .row { display:flex; height:10px; border-radius:5px; overflow:hidden; background:var(--t-none-bg); margin:6px 0 8px; }
+    .dist .row i { display:block; }
+    .dist .leg { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:0.74rem; color:var(--ink-secondary); }
+    .dist .leg span { display:inline-flex; align-items:center; gap:5px; }
+    .dot { width:9px; height:9px; border-radius:50%; display:inline-block; flex:0 0 auto; }
+    .c-a { background:#0F9D58; } .c-b { background:#1A73E8; } .c-d { background:#E57C00; } .c-u { background:#C8251A; }
+
+    /* Tabs, tools, chips */
+    .res-tabs { display:flex; gap:6px; border-bottom:1px solid var(--rule); margin-bottom:12px; }
+    .res-tabs button { font:inherit; font-weight:600; font-size:0.88rem; border:0; background:transparent; color:var(--ink-muted); padding:10px 12px; cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px; min-height:44px; }
+    .res-tabs button[aria-selected="true"] { color:var(--ink); border-bottom-color:var(--brand); }
+    .tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
+    .tools input { flex:1; min-width:140px; min-height:44px; font-size:16px; }
+    .tools select { width:auto; flex:0 0 auto; min-height:44px; font-size:16px; }
+    .chips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+    .chip { font:inherit; font-size:0.78rem; font-weight:600; border:1px solid var(--rule-strong); background:var(--bg); color:var(--ink); border-radius:999px; padding:6px 12px; min-height:34px; cursor:pointer; }
+    .chip[aria-pressed="true"] { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+    .chip em { font-style:normal; font-size:0.72rem; opacity:0.7; margin-left:4px; }
+
+    /* Marks tints */
+    .g { display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:22px; padding:0 6px; border-radius:6px; font-size:0.72rem; font-weight:700; }
+    .h-good { background:var(--t-good-bg); color:var(--t-good); }
+    .h-mid  { background:var(--t-mid-bg);  color:var(--t-mid); }
+    .h-low  { background:var(--t-low-bg);  color:var(--t-low); }
+    .h-none { background:var(--t-none-bg); color:var(--t-none); }
+    .n-good { color:var(--t-good); } .n-mid { color:var(--t-mid); } .n-low { color:var(--t-low); } .n-none { color:var(--t-none); }
+    .rk { width:30px; height:30px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-weight:700; font-size:0.82rem; background:var(--t-none-bg); color:var(--ink-secondary); flex:0 0 auto; font-variant-numeric:tabular-nums; }
+    .rk.r1 { background:#F6D77A; color:#5B4200; } .rk.r2 { background:#DCDCDC; color:#3D3D3D; } .rk.r3 { background:#E9BE97; color:#5A3210; }
+    .part { display:inline-block; width:6px; height:6px; border-radius:50%; background:#E57C00; margin-left:3px; vertical-align:super; }
+    .utag { display:inline-block; font-size:0.66rem; font-weight:700; color:var(--t-low); background:var(--t-low-bg); border-radius:999px; padding:1px 7px; margin-left:6px; vertical-align:middle; white-space:nowrap; }
+
+    /* Students: cards on narrow containers, heat table on wide */
+    .cards { display:flex; flex-direction:column; gap:8px; }
+    .heat-wrap { display:none; }
+    @container res (min-width:700px) { .cards { display:none; } .heat-wrap { display:block; } }
+    .st { background:var(--bg); border:1px solid var(--rule); border-radius:var(--r-lg); overflow:hidden; }
+    .st-head { width:100%; display:flex; align-items:center; gap:10px; padding:10px 12px; min-height:60px; border:0; background:transparent; font:inherit; color:inherit; text-align:left; cursor:pointer; }
+    .who { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px; }
+    .who b { font-size:0.92rem; font-weight:650; line-height:1.25; overflow-wrap:anywhere; color:var(--ink); }
+    .strip { display:flex; gap:3px; }
+    .strip i { flex:1; max-width:22px; height:6px; border-radius:3px; }
+    .strip .h-good { background:#0F9D58; } .strip .h-mid { background:#E57C00; } .strip .h-low { background:#C8251A; } .strip .h-none { background:var(--rule); }
+    .avg { text-align:right; display:flex; flex-direction:column; align-items:flex-end; gap:3px; }
+    .avg .n { font-weight:700; font-size:1.15rem; font-variant-numeric:tabular-nums; line-height:1; }
+    .chev { color:var(--ink-faint); transition:transform .15s; flex:0 0 auto; }
+    .st.open .chev { transform:rotate(180deg); }
+    .st-body { display:none; padding:4px 12px 12px; border-top:1px solid var(--rule); }
+    .st.open .st-body { display:block; }
+    .subs { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:10px; }
+    .sub { border-radius:8px; padding:6px 9px; display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:0.78rem; min-width:0; }
+    .sub span:first-child { overflow-wrap:anywhere; }
+    .sub b { font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .note { font-size:0.76rem; color:var(--ink-muted); margin-top:10px; }
+
+    .heat-wrap { background:var(--bg); border:1px solid var(--rule); border-radius:var(--r-lg); overflow-x:auto; }
+    .heat { width:100%; border-collapse:collapse; font-size:0.84rem; }
+    .heat thead th { background:var(--bg-page); font-size:0.66rem; font-weight:700; letter-spacing:0.02em; text-transform:uppercase; color:var(--ink-muted); padding:8px 3px; text-align:center; line-height:1.2; border-bottom:1px solid var(--rule); vertical-align:bottom; white-space:normal; }
+    .heat thead th button { font:inherit; text-transform:inherit; letter-spacing:inherit; color:inherit; background:none; border:0; cursor:pointer; padding:2px 4px; border-radius:4px; }
+    .heat thead th button[data-on="1"] { color:var(--brand); }
+    .heat td { padding:6px 3px; border-bottom:1px solid var(--rule); text-align:center; }
+    .heat tr:last-child td { border-bottom:0; }
+    .heat .s1, .heat .s2 { position:sticky; background:var(--bg); z-index:1; }
+    .heat thead .s1, .heat thead .s2 { background:var(--bg-page); }
+    .heat .s1 { left:0; width:52px; min-width:52px; }
+    .heat .s2 { left:52px; text-align:left; padding-left:6px; min-width:172px; box-shadow:1px 0 0 var(--rule); }
+    .heat .cell { display:flex; align-items:center; gap:10px; font-weight:600; color:var(--ink); }
+    .heat .cell .avatar { width:28px; height:28px; font-size:0.65rem; }
+    .heat .hc { border-radius:8px; padding:4px; display:inline-flex; flex-direction:column; align-items:center; min-width:46px; line-height:1.15; font-weight:700; font-variant-numeric:tabular-nums; font-size:0.84rem; }
+    .heat .hc small { font-size:0.64rem; font-weight:700; }
+    .heat tbody tr:hover td { background:var(--brand-faint); }
+    .heat tbody tr:hover .s1, .heat tbody tr:hover .s2 { background:var(--brand-faint); }
+
+    /* Subjects view */
+    .subjlist { display:grid; grid-template-columns:1fr; gap:8px; }
+    @container res (min-width:700px) { .subjlist { grid-template-columns:1fr 1fr; gap:12px; } }
+    .sj { background:var(--bg); border:1px solid var(--rule); border-radius:var(--r-lg); padding:12px; display:flex; flex-direction:column; gap:8px; min-width:0; }
+    .sj-top { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
+    .sj-top b { font-size:0.95rem; }
+    .sj-top .n { font-weight:700; font-size:1.2rem; font-variant-numeric:tabular-nums; }
+    .meter { position:relative; height:8px; background:var(--t-none-bg); border-radius:4px; }
+    .meter i { position:absolute; left:0; top:0; bottom:0; border-radius:4px; }
+    .meter .h-good { background:#0F9D58; } .meter .h-mid { background:#E57C00; } .meter .h-low { background:#C8251A; }
+    .meter u { position:absolute; top:-3px; bottom:-3px; width:1.5px; background:var(--rule-strong); }
+    .sj-meta { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:0.76rem; color:var(--ink-muted); }
+    .sj-meta b { color:var(--ink); font-weight:600; }
+    .warn { font-size:0.74rem; font-weight:600; color:var(--t-mid); background:var(--t-mid-bg); border-radius:6px; padding:3px 8px; align-self:flex-start; }
+    .link { font:inherit; font-size:0.78rem; font-weight:600; color:var(--brand); background:none; border:0; padding:0; cursor:pointer; align-self:flex-start; min-height:28px; }
+
+    /* Skills */
+    .skcards { display:grid; grid-template-columns:1fr; gap:8px; }
+    @container res (min-width:700px) { .skcards { grid-template-columns:1fr 1fr; gap:12px; align-items:start; } }
+    .rbar { display:flex; height:8px; border-radius:4px; overflow:hidden; background:var(--rule); }
+    .rbar i { display:block; }
+    .rp { display:inline-block; padding:2px 9px; border-radius:999px; font-size:0.72rem; font-weight:700; white-space:nowrap; }
+    .rp-exc { background:var(--t-good-bg); color:var(--t-good); } .rp-meet { background:#E8F0FE; color:#1A5FC8; } .rp-dev { background:var(--t-mid-bg); color:var(--t-mid); } .rp-em { background:var(--t-low-bg); color:var(--t-low); } .rp-none { background:var(--t-none-bg); color:var(--t-none); }
+    .rlist { display:flex; flex-direction:column; margin-top:8px; }
+    .rlist div { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 0; border-bottom:1px solid var(--rule); font-size:0.82rem; }
+    .rlist div:last-child { border-bottom:0; }
+
+    .foot-note { font-size:0.74rem; color:var(--ink-muted); margin-top:12px; display:flex; gap:6px 16px; flex-wrap:wrap; }
+    .empty-line { text-align:center; color:var(--ink-muted); padding:30px 10px; font-size:0.88rem; }
+    #resultsRoot button:focus-visible, #resultsRoot input:focus-visible, #resultsRoot select:focus-visible { outline:2px solid var(--brand); outline-offset:2px; }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <?!= includeWithData('shell', shellData); ?>
+
+  <div class="page-header">
+    <h1>Results Summary</h1>
+    <p>Class rankings and subject averages for the current term.</p>
+  </div>
+
+  <div class="res-top">
+    <div class="pick">
+      <label for="selClass">Class</label>
+      <select id="selClass" onchange="loadResults()">
+        <option value="">Select class…</option>
+        <? resultClasses.forEach(function(c){ ?><option value="<?= c ?>"><?= c ?></option><? }); ?>
+      </select>
+    </div>
+    <div class="export" id="exportArea">
+      <button class="btn btn-outline" id="csvBtn" onclick="downloadCsv()">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2v7M4 6.5L7 9.5l3-3M2 12h10"/></svg>
+        Download CSV
+      </button>
+      <button class="btn btn-ghost btn-sm" onclick="copyCsv()" title="Copy the table so you can paste it into a sheet">Copy</button>
+    </div>
+  </div>
+
+  <div id="resultsRoot">
+    <div id="resultsArea">
+      <div class="empty-state">
+        <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 40V28M16 40V12M26 40V22M36 40V6"/></svg>
+        <h3>Select a class to view results</h3>
+        <p>Rankings are calculated automatically from entered grades.</p>
+      </div>
+    </div>
+  </div>
+
+  <?!= include('shell_close'); ?>
+</div>
+
+<script>
+// google.script.run turns null into undefined, so "no value" is tested with isNum / == null.
+function isNum(v) { return v !== null && v !== undefined && v !== '' && !isNaN(v); }
+function esc(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function f1(v) { return Number(v).toFixed(1); }
+function band(v) { return !isNum(v) ? 'none' : v >= 70 ? 'good' : v >= 50 ? 'mid' : 'low'; }
+function gradeOf(v) { return !isNum(v) ? '–' : v >= 90 ? 'A*' : v >= 80 ? 'A' : v >= 70 ? 'B' : v >= 60 ? 'C' : v >= 50 ? 'D' : v >= 40 ? 'E' : 'U'; }
+function toast(m, t) { if (typeof showToast === 'function') showToast(m, t || 'info'); }
+
+var R = null;                       // { kind:'numeric'|'skill', meta, ... } view model of the class on screen
+var S = { view:'students', q:'', sort:'rank', filter:'all', open:{} };
+var reqToken = 0;
+
+// ── Loading ──────────────────────────────────────────────────
+function loadResults() {
+  var cls = document.getElementById('selClass').value;
+  var root = document.getElementById('resultsRoot');
+  document.getElementById('exportArea').classList.remove('show');
+  R = null;
+  if (!cls) { return; }
+  var my = ++reqToken;
+  root.innerHTML = '<div id="resultsArea"><div class="loading-state"><div class="spinner"></div> Calculating results for ' + esc(cls) + '…</div></div>';
+
+  google.script.run
+    .withSuccessHandler(function (data) { if (my === reqToken) buildModel(data); })
+    .withFailureHandler(function (e) {
+      if (my !== reqToken) return;
+      root.innerHTML = '<div class="result-box error" style="display:block">' + esc(e && e.message ? e.message : 'Failed to load results') + '</div>';
+    })
+    .getResultsSummary(cls);
+}
+
+function buildModel(data) {
+  S = { view:'students', q:'', sort:'rank', filter:'all', open:{} };
+  var track = data.track || 'Numeric';
+  if (track === 'Skill-3' || track === 'Skill-4') buildSkill(data); else buildNumeric(data);
+}
+
+function buildNumeric(data) {
+  var subjects = data.subjects || [];
+  var raw = data.students || [];
+  var students = raw.map(function (s, i) {
+    var subs = {}, us = [], filled = 0, partialAny = false;
+    subjects.forEach(function (j) {
+      var r = s.subjectResults && s.subjectResults[j];
+      if (r && isNum(r.average)) {
+        subs[j] = { avg: Number(r.average), partial: !!r.partial };
+        filled++; if (r.partial) partialAny = true;
+        if (Number(r.average) < 40) us.push(j);
+      } else subs[j] = null;
+    });
+    return {
+      id: String(s.admissionNo || ('r' + i)), adm: s.admissionNo || '', first: s.firstName || '', last: s.lastName || '',
+      name: ((s.firstName || '') + ' ' + (s.lastName || '')).replace(/\s+/g, ' ').trim(),
+      subs: subs, avg: isNum(s.overallAverage) ? Number(s.overallAverage) : null,
+      pos: isNum(s.position) ? Number(s.position) : null,
+      incomplete: filled < subjects.length || partialAny, us: us
+    };
+  });
+  R = { kind:'numeric', cls:data.className, term:data.term, year:data.year, subjects:subjects, students:students };
+  var root = document.getElementById('resultsRoot');
+
+  if (!students.length) {
+    root.innerHTML = '<div id="resultsArea"><div class="empty-state"><h3>No students found</h3><p>No active students in ' + esc(data.className) + '.</p></div></div>';
+    return;
+  }
+  if (!raw.some(function (s) { return s.hasAnyScore; })) {
+    root.innerHTML = '<div id="resultsArea"><div class="empty-state"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="6" y="4" width="36" height="40" rx="3"/><path d="M16 14h16M16 22h16M16 30h8"/></svg><h3>No grades entered yet</h3><p>Enter grades via Academic Grades to see results.</p></div></div>';
+    return;
+  }
+  document.getElementById('exportArea').classList.add('show');
+  renderAll();
+}
+
+function buildSkill(data) {
+  var comps = data.competencies || [], opts = data.ratingOptions || [];
+  var students = (data.students || []).map(function (s, i) {
+    var counts = s.ratingCounts || {}, ratings = s.ratings || {};
+    var tot = isNum(s.totalRated) ? Number(s.totalRated) : 0;
+    var emerging = counts['Emerging'] || 0;
+    return {
+      id: String(s.admissionNo || ('r' + i)), adm: s.admissionNo || '',
+      name: ((s.firstName || '') + ' ' + (s.lastName || '')).replace(/\s+/g, ' ').trim(),
+      ratings: ratings, counts: counts, tot: tot, totalComp: isNum(s.totalCompetencies) ? Number(s.totalCompetencies) : comps.length,
+      need: emerging > 0, emerging: emerging, incomplete: tot < comps.length
+    };
+  });
+  R = { kind:'skill', cls:data.className, term:data.term, year:data.year, track:data.track, comps:comps, opts:opts, students:students,
+        any: (data.students || []).some(function (s) { return s.hasAnyRating; }) };
+  var root = document.getElementById('resultsRoot');
+  if (!students.length) {
+    root.innerHTML = '<div id="resultsArea"><div class="empty-state"><h3>No students found</h3><p>No active students in ' + esc(data.className) + '.</p></div></div>';
+    return;
+  }
+  if (!R.any) {
+    root.innerHTML = '<div id="resultsArea"><div class="empty-state"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="6" y="4" width="36" height="40" rx="3"/><path d="M16 14h16M16 22h16M16 30h8"/></svg><h3>No skill ratings entered yet</h3><p>Enter ratings via Skill Ratings to see results.</p></div></div>';
+    return;
+  }
+  document.getElementById('exportArea').classList.add('show');
+  renderAll();
+}
+
+// ── Page skeleton (built once per class) ─────────────────────
+function renderAll() {
+  var root = document.getElementById('resultsRoot');
+  if (R.kind === 'numeric') {
+    var ranked = R.students.filter(function (s) { return s.avg != null; }).length;
+    root.innerHTML = '<div id="resultsArea">' +
+      '<div class="res-meta"><b>' + esc(R.cls) + '</b> · ' + esc(R.term) + ' · ' + esc(R.year) + ' · ' + ranked + ' ranked</div>' +
+      summaryNumeric() +
+      '<div class="res-tabs" role="tablist"><button role="tab" data-view="students" aria-selected="' + (S.view === 'students') + '">Students</button>' +
+      '<button role="tab" data-view="subjects" aria-selected="' + (S.view === 'subjects') + '">Subjects</button></div>' +
+      '<div id="viewBox"></div></div>';
+    renderView();
+  } else {
+    var trackLabel = R.track === 'Skill-4' ? '4-level' : '3-level';
+    root.innerHTML = '<div id="resultsArea">' +
+      '<div class="res-meta"><b>' + esc(R.cls) + '</b> · ' + esc(R.term) + ' · ' + esc(R.year) + ' · ' + trackLabel + ' skill assessment · ' + R.students.length + ' students</div>' +
+      summarySkill() +
+      '<div class="tools"><input type="search" id="q" placeholder="Search student" aria-label="Search student" value="' + esc(S.q) + '"></div>' +
+      '<div class="chips" id="chipRow"></div><div id="listBox"></div></div>';
+    renderChips(); renderList();
+  }
+}
+
+function renderView() {
+  var box = document.getElementById('viewBox');
+  if (R.kind !== 'numeric') return;
+  if (S.view === 'subjects') { box.innerHTML = subjectsNumeric(); return; }
+  var opts = [['rank','Sort: Rank'],['name','Sort: Name A–Z'],['low','Sort: Lowest average']].concat(R.subjects.map(function (s) { return [s, 'Sort: ' + s]; }));
+  box.innerHTML = '<div class="tools"><input type="search" id="q" placeholder="Search student" aria-label="Search student" value="' + esc(S.q) + '">' +
+    '<select id="sortSel" aria-label="Sort students">' + opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (S.sort === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></div>' +
+    '<div class="chips" id="chipRow"></div><div id="listBox"></div>';
+  renderChips(); renderList();
+}
+
+// ── Numeric: summary, list, subjects ─────────────────────────
+function summaryNumeric() {
+  var st = R.students, subj = R.subjects;
+  var ranked = st.filter(function (s) { return s.avg != null; });
+  var cls = ranked.length ? Math.round(ranked.reduce(function (a, s) { return a + s.avg; }, 0) / ranked.length * 10) / 10 : null;
+  var top = ranked.slice().sort(function (a, b) { return b.avg - a.avg; })[0];
+  var cells = st.length * subj.length, filled = 0;
+  st.forEach(function (s) { subj.forEach(function (j) { if (s.subs[j]) filled++; }); });
+  var d = { a:0, b:0, d:0, u:0 };
+  ranked.forEach(function (s) { var g = gradeOf(s.avg); if (g === 'A*' || g === 'A') d.a++; else if (g === 'B' || g === 'C') d.b++; else if (g === 'D' || g === 'E') d.d++; else d.u++; });
+  var tot = ranked.length || 1;
+  var seg = function (k, c) { return d[k] ? '<i class="' + c + '" style="width:' + (d[k] / tot * 100) + '%"></i>' : ''; };
+  var leg = function (k, c, l) { return '<span><i class="dot ' + c + '"></i>' + l + ' <b>' + d[k] + '</b></span>'; };
+  return '<div class="sum">' +
+    '<div class="tile"><div class="k">Class average</div><div class="v n-' + band(cls) + '">' + (cls == null ? '–' : f1(cls)) + '</div><div class="s">Grade ' + gradeOf(cls) + '</div></div>' +
+    '<div class="tile"><div class="k">Top student</div><div class="v txt">' + (top ? esc(top.name) : '–') + '</div><div class="s">' + (top ? 'Average ' + f1(top.avg) : '') + '</div></div>' +
+    '<div class="tile"><div class="k">Ranked</div><div class="v">' + ranked.length + '<span style="font-size:.9rem;color:var(--ink-muted)"> / ' + st.length + '</span></div><div class="s">' + (st.length - ranked.length) + ' with no marks</div></div>' +
+    '<div class="tile"><div class="k">Marks entered</div><div class="v">' + (cells ? Math.round(filled / cells * 100) : 0) + '%</div><div class="s">' + filled + ' of ' + cells + '</div></div></div>' +
+    '<div class="dist"><div class="k">Overall grades</div><div class="row">' + seg('a','c-a') + seg('b','c-b') + seg('d','c-d') + seg('u','c-u') + '</div>' +
+    '<div class="leg">' + leg('a','c-a','A*–A') + leg('b','c-b','B–C') + leg('d','c-d','D–E') + leg('u','c-u','U') + '</div></div>';
+}
+
+function filteredNumeric() {
+  var q = S.q.trim().toLowerCase();
+  var list = R.students.filter(function (s) {
+    if (q && s.name.toLowerCase().indexOf(q) < 0) return false;
+    if (S.filter === 'u') return s.us.length > 0;
+    if (S.filter === 'inc') return s.incomplete;
+    return true;
+  });
+  var nul = function (v) { return v == null ? 1 : 0; };
+  list.sort(function (a, b) {
+    if (S.sort === 'name') return a.name.localeCompare(b.name);
+    if (S.sort === 'low') return nul(a.avg) - nul(b.avg) || (a.avg - b.avg);
+    if (R.subjects.indexOf(S.sort) >= 0) {
+      var x = a.subs[S.sort] ? a.subs[S.sort].avg : null, y = b.subs[S.sort] ? b.subs[S.sort].avg : null;
+      return nul(x) - nul(y) || (y - x);
+    }
+    return nul(a.pos) - nul(b.pos) || (a.pos - b.pos);
+  });
+  return list;
+}
+
+function renderChips() {
+  var row = document.getElementById('chipRow'); if (!row) return;
+  var chip = function (f, label, n) { return '<button class="chip" data-f="' + f + '" aria-pressed="' + (S.filter === f) + '">' + label + '<em>' + n + '</em></button>'; };
+  if (R.kind === 'numeric') {
+    row.innerHTML = chip('all', 'All', R.students.length) +
+      chip('u', 'Has a U grade', R.students.filter(function (s) { return s.us.length > 0; }).length) +
+      chip('inc', 'Marks missing', R.students.filter(function (s) { return s.incomplete; }).length);
+  } else {
+    row.innerHTML = chip('all', 'All', R.students.length) +
+      chip('need', 'Needs support', R.students.filter(function (s) { return s.need; }).length) +
+      chip('inc', 'Not fully rated', R.students.filter(function (s) { return s.incomplete; }).length);
+  }
+}
+
+function renderList() {
+  var box = document.getElementById('listBox'); if (!box) return;
+  box.innerHTML = R.kind === 'numeric' ? listNumeric() : listSkill();
+}
+
+function listNumeric() {
+  var list = filteredNumeric();
+  if (!list.length) return '<div class="empty-line">No students match. Clear the search or filter.</div>';
+  var subj = R.subjects;
+
+  var cards = '<div class="cards">' + list.map(function (s) {
+    var rc = s.pos === 1 ? 'r1' : s.pos === 2 ? 'r2' : s.pos === 3 ? 'r3' : '';
+    var strip = subj.map(function (j) { return '<i class="h-' + band(s.subs[j] && s.subs[j].avg) + '" title="' + esc(j) + '"></i>'; }).join('');
+    var subs = subj.map(function (j) {
+      var r = s.subs[j], b = band(r && r.avg);
+      return '<div class="sub h-' + b + '"><span>' + esc(j) + '</span><b>' + (r ? f1(r.avg) + ' ' + gradeOf(r.avg) + (r.partial ? '<span class="part" title="Not all assessments entered"></span>' : '') : '–') + '</b></div>';
+    }).join('');
+    var have = subj.filter(function (j) { return s.subs[j]; }).sort(function (a, b) { return s.subs[b].avg - s.subs[a].avg; });
+    var note = have.length ? 'Strongest: <b>' + esc(have[0]) + '</b> · Weakest: <b>' + esc(have[have.length - 1]) + '</b>' : 'No marks entered for this child yet.';
+    if (s.us.length) note += '<br>U grade in: <b>' + s.us.map(esc).join(', ') + '</b>';
+    var open = !!S.open[s.id];
+    return '<article class="st' + (open ? ' open' : '') + '"><button class="st-head" data-open="' + esc(s.id) + '" aria-expanded="' + open + '">' +
+      '<span class="rk ' + rc + '">' + (s.pos == null ? '–' : s.pos) + '</span>' +
+      '<span class="who"><b>' + esc(s.name) + (s.us.length ? '<span class="utag" title="Below 40 in ' + esc(s.us.join(', ')) + '">U × ' + s.us.length + '</span>' : '') + '</b><span class="strip">' + strip + '</span></span>' +
+      '<span class="avg"><span class="n n-' + band(s.avg) + '">' + (s.avg == null ? '–' : f1(s.avg)) + '</span><span class="g h-' + band(s.avg) + '">' + gradeOf(s.avg) + '</span></span>' +
+      '<svg class="chev" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg></button>' +
+      '<div class="st-body"><div class="subs">' + subs + '</div><div class="note">' + note + '</div></div></article>';
+  }).join('') + '</div>';
+
+  var th = subj.map(function (j) { return '<th><button data-sort="' + esc(j) + '" data-on="' + (S.sort === j ? 1 : 0) + '" title="Sort by ' + esc(j) + '">' + esc(j) + (S.sort === j ? ' ↓' : '') + '</button></th>'; }).join('');
+  var rows = list.map(function (s) {
+    var rc = s.pos === 1 ? 'r1' : s.pos === 2 ? 'r2' : s.pos === 3 ? 'r3' : '';
+    var col = avatarColor(s.first + s.last);
+    var cells = subj.map(function (j) {
+      var r = s.subs[j];
+      if (!r) return '<td><span class="hc h-none">–</span></td>';
+      return '<td><span class="hc h-' + band(r.avg) + '">' + f1(r.avg) + '<small>' + gradeOf(r.avg) + (r.partial ? '<span class="part" title="Not all assessments entered"></span>' : '') + '</small></span></td>';
+    }).join('');
+    return '<tr><td class="s1"><span class="rk ' + rc + '">' + (s.pos == null ? '–' : s.pos) + '</span></td>' +
+      '<td class="s2"><span class="cell"><span class="avatar av-' + col + '">' + initials(s.first, s.last) + '</span><span>' + esc(s.name) + (s.us.length ? '<span class="utag" title="Below 40 in ' + esc(s.us.join(', ')) + '">U × ' + s.us.length + '</span>' : '') + '</span></span></td>' + cells +
+      '<td><span class="n-' + band(s.avg) + '" style="font-weight:700;font-size:1rem;font-variant-numeric:tabular-nums">' + (s.avg == null ? '–' : f1(s.avg)) + '</span></td>' +
+      '<td><span class="g h-' + band(s.avg) + '">' + gradeOf(s.avg) + '</span></td></tr>';
+  }).join('');
+  var table = '<div class="heat-wrap"><table class="heat"><thead><tr><th class="s1"><button data-sort="rank" data-on="' + (S.sort === 'rank' ? 1 : 0) + '">Rank</button></th><th class="s2">Student</th>' + th +
+    '<th><button data-sort="low" data-on="' + (S.sort === 'low' ? 1 : 0) + '">Average</button></th><th>Grade</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+
+  return cards + table + '<div class="foot-note"><span><span class="part" style="margin:0 4px 0 0"></span>Not all three assessments entered</span><span>U = below 40</span><span>– = no marks</span></div>';
+}
+
+function subjectsNumeric() {
+  var st = R.students;
+  var items = R.subjects.map(function (j) {
+    var have = st.filter(function (s) { return s.subs[j]; });
+    if (!have.length) return { j:j, none:true };
+    var avg = have.reduce(function (a, s) { return a + s.subs[j].avg; }, 0) / have.length;
+    var sorted = have.slice().sort(function (a, b) { return b.subs[j].avg - a.subs[j].avg; });
+    return { j:j, avg:avg, hi:sorted[0], lo:sorted[sorted.length - 1],
+      missing: st.filter(function (s) { return s.avg != null && !s.subs[j]; }).length,
+      partial: have.filter(function (s) { return s.subs[j].partial; }).length,
+      us: have.filter(function (s) { return s.subs[j].avg < 40; }).length };
+  });
+  items.sort(function (a, b) { return (b.none ? -1 : b.avg) - (a.none ? -1 : a.avg); });
+  return '<div class="subjlist">' + items.map(function (x) {
+    if (x.none) return '<div class="sj"><div class="sj-top"><b>' + esc(x.j) + '</b><span class="n n-none">–</span></div><span class="warn">No marks entered yet</span></div>';
+    var b = band(x.avg);
+    var warn = (x.missing || x.partial) ? '<span class="warn">' + (x.missing ? x.missing + ' with no mark' : '') + (x.missing && x.partial ? ' · ' : '') + (x.partial ? x.partial + ' partial' : '') + '</span>' : '';
+    return '<div class="sj"><div class="sj-top"><b>' + esc(x.j) + '</b><span class="n n-' + b + '">' + f1(x.avg) + '</span></div>' +
+      '<div class="meter" aria-hidden="true"><i class="h-' + b + '" style="width:' + Math.min(100, x.avg) + '%"></i><u style="left:50%"></u><u style="left:70%"></u></div>' +
+      '<div class="sj-meta"><span>Highest <b>' + esc(x.hi.first) + ' ' + f1(x.hi.subs[x.j].avg) + '</b></span><span>Lowest <b>' + esc(x.lo.first) + ' ' + f1(x.lo.subs[x.j].avg) + '</b></span><span>U grades <b>' + x.us + '</b></span></div>' + warn +
+      '<button class="link" data-see="' + esc(x.j) + '">See students by ' + esc(x.j) + ' →</button></div>';
+  }).join('') + '</div>';
+}
+
+// ── Skills ───────────────────────────────────────────────────
+var RCLS = { 'Exceeding Expectations':'rp-exc', 'Secure':'rp-exc', 'Meeting Expectations':'rp-meet', 'Developing':'rp-dev', 'Emerging':'rp-em' };
+var RCOL = { 'Exceeding Expectations':'#0F9D58', 'Secure':'#0F9D58', 'Meeting Expectations':'#1A73E8', 'Developing':'#E57C00', 'Emerging':'#C8251A' };
+function shortRating(r) { return r === 'Exceeding Expectations' ? 'Exceeding' : r === 'Meeting Expectations' ? 'Meeting' : r; }
+
+function summarySkill() {
+  var st = R.students, comps = R.comps, opts = R.opts;
+  var all = {}, tot = 0, cells = st.length * comps.length;
+  opts.forEach(function (r) { all[r] = 0; });
+  st.forEach(function (s) { opts.forEach(function (r) { var c = s.counts[r] || 0; all[r] += c; tot += c; }); });
+  var good = 0; opts.forEach(function (r) { if (r === 'Exceeding Expectations' || r === 'Meeting Expectations' || r === 'Secure') good += all[r]; });
+  var need = st.filter(function (s) { return s.need; }).length, inc = st.filter(function (s) { return s.incomplete; }).length;
+  var seg = opts.map(function (r) { return all[r] ? '<i style="width:' + (all[r] / (tot || 1) * 100) + '%;background:' + (RCOL[r] || '#888') + '"></i>' : ''; }).join('');
+  var leg = opts.map(function (r) { return '<span><i class="dot" style="background:' + (RCOL[r] || '#888') + '"></i>' + esc(r) + ' <b>' + all[r] + '</b></span>'; }).join('');
+  return '<div class="sum">' +
+    '<div class="tile"><div class="k">Ratings entered</div><div class="v">' + (cells ? Math.round(tot / cells * 100) : 0) + '%</div><div class="s">' + tot + ' of ' + cells + '</div></div>' +
+    '<div class="tile"><div class="k">Secure or meeting</div><div class="v">' + (tot ? Math.round(good / tot * 100) : 0) + '%</div><div class="s">of ratings given</div></div>' +
+    '<div class="tile"><div class="k">Need support</div><div class="v">' + need + '</div><div class="s">with an Emerging rating</div></div>' +
+    '<div class="tile"><div class="k">Not fully rated</div><div class="v">' + inc + '</div><div class="s">children</div></div></div>' +
+    '<div class="dist"><div class="k">All ratings in the class</div><div class="row">' + seg + '</div><div class="leg">' + leg + '</div></div>';
+}
+
+function listSkill() {
+  var q = S.q.trim().toLowerCase();
+  var list = R.students.filter(function (s) {
+    if (q && s.name.toLowerCase().indexOf(q) < 0) return false;
+    if (S.filter === 'need') return s.need;
+    if (S.filter === 'inc') return s.incomplete;
+    return true;
+  });
+  if (!list.length) return '<div class="empty-line">No students match. Clear the search or filter.</div>';
+  return '<div class="skcards">' + list.map(function (s) {
+    var col = avatarColor(s.name);
+    var bar = '<div class="rbar">' + (s.tot ? R.opts.map(function (r) { var c = s.counts[r] || 0; return c ? '<i style="width:' + (c / s.tot * 100) + '%;background:' + (RCOL[r] || '#888') + '" title="' + esc(r) + ': ' + c + '"></i>' : ''; }).join('') : '') + '</div>';
+    var rows = R.comps.map(function (c) { var r = s.ratings[c]; return '<div><span>' + esc(c) + '</span><span class="rp ' + (r ? (RCLS[r] || 'rp-none') : 'rp-none') + '">' + (r ? esc(shortRating(r)) : 'Not rated') + '</span></div>'; }).join('');
+    var open = !!S.open[s.id];
+    return '<article class="st' + (open ? ' open' : '') + '"><button class="st-head" data-open="' + esc(s.id) + '" aria-expanded="' + open + '">' +
+      '<span class="avatar av-' + col + '" style="width:32px;height:32px;font-size:0.7rem">' + esc(s.name.split(' ').map(function (p) { return p.charAt(0); }).slice(0, 2).join('')) + '</span>' +
+      '<span class="who"><b>' + esc(s.name) + '</b>' + bar + '</span>' +
+      '<span class="avg"><span class="n" style="font-size:.95rem">' + s.tot + '/' + s.totalComp + '</span><span style="font-size:.68rem;color:var(--ink-muted)">rated</span></span>' +
+      '<svg class="chev" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg></button>' +
+      '<div class="st-body"><div class="rlist">' + rows + '</div>' + (s.need ? '<div class="note">Needs support in ' + s.emerging + (s.emerging === 1 ? ' area' : ' areas') + '.</div>' : '') + '</div></article>';
+  }).join('') + '</div>';
+}
+
+// ── Events ───────────────────────────────────────────────────
+document.getElementById('resultsRoot').addEventListener('click', function (e) {
+  if (!R) return;
+  var t = e.target, b;
+  if ((b = t.closest('[data-view]'))) { S.view = b.getAttribute('data-view'); document.querySelectorAll('.res-tabs button').forEach(function (x) { x.setAttribute('aria-selected', x === b); }); renderView(); return; }
+  if ((b = t.closest('[data-f]')))    { S.filter = b.getAttribute('data-f'); renderChips(); renderList(); return; }
+  if ((b = t.closest('[data-open]'))) {
+    var id = b.getAttribute('data-open'); S.open[id] = !S.open[id];
+    var art = b.closest('.st'); art.classList.toggle('open', !!S.open[id]); b.setAttribute('aria-expanded', !!S.open[id]); return;
+  }
+  if ((b = t.closest('[data-sort]'))) {
+    var k = b.getAttribute('data-sort'); S.sort = (S.sort === k && k !== 'rank') ? 'rank' : k;
+    var sel = document.getElementById('sortSel'); if (sel) sel.value = S.sort; renderList(); return;
+  }
+  if ((b = t.closest('[data-see]'))) { S.sort = b.getAttribute('data-see'); S.view = 'students'; document.querySelectorAll('.res-tabs button').forEach(function (x) { x.setAttribute('aria-selected', x.getAttribute('data-view') === 'students'); }); renderView(); }
+});
+document.getElementById('resultsRoot').addEventListener('input', function (e) { if (e.target.id === 'q') { S.q = e.target.value; renderList(); } });
+document.getElementById('resultsRoot').addEventListener('change', function (e) { if (e.target.id === 'sortSel') { S.sort = e.target.value; renderList(); } });
+
+// ── CSV export (whole class, in rank / roll order, not affected by search or filter) ──
+function csvCell(v) {
+  if (v == null) return '';
+  var s = String(v);
+  if (/^[=+\-@\t\r]/.test(s) && isNaN(s)) s = "'" + s;      // stop spreadsheet formulas in names
+  if (/[",\n\r]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+function buildCsv() {
+  if (!R) return '';
+  var rows = [];
+  if (R.kind === 'numeric') {
+    rows.push(['Rank', 'Admission No', 'First name', 'Last name'].concat(R.subjects, ['Overall average', 'Overall grade']));
+    var sorted = R.students.slice().sort(function (a, b) { return (a.pos == null ? 1 : 0) - (b.pos == null ? 1 : 0) || (a.pos - b.pos); });
+    sorted.forEach(function (s) {
+      rows.push([s.pos == null ? '' : s.pos, s.adm, s.first, s.last]
+        .concat(R.subjects.map(function (j) { return s.subs[j] ? f1(s.subs[j].avg) : ''; }))
+        .concat([s.avg == null ? '' : f1(s.avg), s.avg == null ? '' : gradeOf(s.avg)]));
+    });
+  } else {
+    rows.push(['Admission No', 'Student'].concat(R.comps, ['Rated', 'Out of']));
+    R.students.forEach(function (s) {
+      rows.push([s.adm, s.name].concat(R.comps.map(function (c) { return s.ratings[c] || ''; })).concat([s.tot, s.totalComp]));
+    });
+  }
+  return rows.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n');
+}
+function csvName() {
+  return ('Results_' + R.cls + '_' + R.term + '_' + R.year).replace(/[^A-Za-z0-9_\-]+/g, '_') + '.csv';
+}
+function downloadCsv() {
+  if (!R) return;
+  try {
+    var blob = new Blob(['﻿' + buildCsv()], { type:'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a'); a.href = url; a.download = csvName();
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+    toast('Downloading ' + csvName(), 'success');
+  } catch (err) { copyCsv(true); }
+}
+function copyCsv(fromFailure) {
+  if (!R) return;
+  var text = buildCsv();
+  var done = function () { toast(fromFailure ? 'Download was blocked, so the table was copied instead. Paste it into a sheet.' : 'Table copied. Paste it into a sheet.', 'success'); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, function () { toast('Could not copy. Try Download CSV.', 'error'); });
+  } else {
+    var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (e2) { toast('Could not copy. Try Download CSV.', 'error'); }
+    document.body.removeChild(ta);
+  }
+}
+
+// Pre-select if only one class
+var opts = document.getElementById('selClass').options;
+if (opts.length === 2) { opts[1].selected = true; loadResults(); }
+</script>
+</body>
+</html>

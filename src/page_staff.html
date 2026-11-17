@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Staff — AMIS Gradebook</title>
+  <?!= include('styles'); ?>
+  <style>
+    .role-check-row {
+      display:flex; align-items:flex-start; gap:10px;
+      padding:10px 12px; border:1px solid var(--rule);
+      border-radius:var(--r-md); margin-bottom:8px;
+      cursor:pointer; transition:border-color var(--t), background var(--t);
+    }
+    .role-check-row:hover { border-color:var(--rule-strong); background:var(--bg-page); }
+    .role-check-row input[type=checkbox] { margin-top:2px; width:16px; height:16px; flex-shrink:0; }
+    .role-check-label { font-weight:600; font-size:0.87rem; color:var(--ink); }
+    .role-check-desc { font-size:0.78rem; color:var(--ink-muted); margin-top:2px; }
+    .role-pills-cell { display:flex; gap:4px; flex-wrap:wrap; align-items:center; }
+
+    .staff-table { table-layout: auto; width: 100%; }
+    .staff-table th:nth-child(1), .staff-table td:nth-child(1) { width: 22%; }
+    .staff-table th:nth-child(2), .staff-table td:nth-child(2) { width: 26%; }
+    .staff-table th:nth-child(3), .staff-table td:nth-child(3) { width: 40%; }
+    .staff-table th:nth-child(4), .staff-table td:nth-child(4) { width: 8%; }
+    .staff-table th:nth-child(5), .staff-table td:nth-child(5) { width: 4%; }
+    .staff-table td { overflow: hidden; text-overflow: ellipsis; }
+    .staff-table td:nth-child(2) { font-size: 0.76rem; word-break: break-word; }
+
+    .assign-layout {
+      display: grid;
+      grid-template-columns: minmax(240px, 320px) 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .assign-layout { grid-template-columns: 1fr; }
+    }
+
+    .assign-widgets {
+      max-width: 480px;
+    }
+
+    .multiselect-box {
+      border: 1px solid var(--rule-strong);
+      border-radius: var(--r-md);
+      max-height: 220px;
+      overflow-y: auto;
+      padding: 6px;
+    }
+    .multiselect-item {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 8px; border-radius: var(--r-sm);
+      font-size: 0.83rem; cursor: pointer;
+    }
+    .multiselect-item:hover { background: var(--bg-page); }
+    .multiselect-item input { width: 15px; height: 15px; flex-shrink: 0; }
+
+    .selected-count {
+      font-size: 0.72rem; color: var(--ink-muted); margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <?!= includeWithData('shell', shellData); ?>
+
+  <div class="page-header">
+    <h1>Staff & Access</h1>
+    <p>Manage teacher accounts. Roles are independent — anyone can be Admin, Homeroom, CPA, and a Subject teacher all at once.</p>
+  </div>
+
+  <div class="toolbar">
+    <div class="toolbar-left">
+      <div class="search-wrap">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="6.5" cy="6.5" r="4"/><path d="M11 11l3 3"/></svg>
+        <input type="search" id="staffSearch" placeholder="Search staff…" oninput="filterStaff()">
+      </div>
+    </div>
+    <div class="toolbar-right">
+      <button class="btn btn-primary btn-sm" onclick="openAddStaffModal()">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 2v10M2 7h10"/></svg>
+        Add Staff
+      </button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="staff-table">
+      <thead><tr>
+        <th>Name</th><th>Email</th><th>Roles & Teaching</th><th>Status</th><th></th>
+      </tr></thead>
+      <tbody id="staffBody">
+        <tr><td colspan="5"><div class="loading-state"><div class="spinner"></div></div></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- SUBJECT ASSIGNMENTS -->
+  <div class="section-label" style="margin-top:28px">Assignments</div>
+  <p style="font-size:0.82rem;color:var(--ink-muted);margin-bottom:14px">Any staff member can teach subjects or assist with skill entry, regardless of their other roles. Select someone, then assign in bulk.</p>
+
+  <div class="assign-layout">
+
+    <div>
+      <label>Staff Member</label>
+      <select id="assignEmail" onchange="loadAssignments()">
+        <option value="">Select staff…</option>
+      </select>
+
+      <div id="assignmentsArea" style="margin-top:14px">
+        <div style="font-size:0.84rem;color:var(--ink-muted)">Select a staff member to see and manage their assignments.</div>
+      </div>
+    </div>
+
+    <div class="assign-widgets" id="addAssignWidgets" style="display:none">
+      <div class="card">
+        <div style="font-size:0.87rem;font-weight:700;color:var(--ink);margin-bottom:2px">Subject Teaching</div>
+        <div style="font-size:0.76rem;color:var(--ink-muted);margin-bottom:10px">Math, English, Music, PE, French, ICT, etc. A subject specialist can span any combination of Year 1–6 classes — select every subject and every class they cover, in one go.</div>
+
+        <label style="font-size:0.76rem">Subjects</label>
+        <div class="multiselect-box" id="subjectCheckboxes">
+          <? subjects.forEach(function(s){ ?>
+            <label class="multiselect-item">
+              <input type="checkbox" class="subj-check" value="<?= s.name ?>">
+              <span><?= s.name ?><? if(s.type==='CPA'){ ?> <span class="pill pill-cpa" style="font-size:0.62rem">CPA</span><? } ?></span>
+            </label>
+          <? }); ?>
+        </div>
+        <div class="selected-count" id="subjCount">0 selected</div>
+
+        <label style="font-size:0.76rem;margin-top:10px">Classes (Year 1–6)</label>
+        <div class="multiselect-box" id="numericClassCheckboxes"></div>
+        <div class="selected-count" id="numClassCount">0 selected</div>
+
+        <button class="btn btn-primary btn-sm" style="margin-top:12px;width:100%" onclick="bulkAssignSubjects()" id="bulkSubjectBtn">Assign</button>
+        <div class="result-box" id="subjectAssignResult"></div>
+      </div>
+    </div>
+
+    <div style="font-size:0.78rem;color:var(--ink-muted);margin-top:12px;max-width:480px">
+      Looking for Homeroom or Assistant Teacher access instead? Those are set directly on the person's profile — edit them from the table above.
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="addStaffModal">
+    <div class="modal" style="max-width:520px">
+      <div class="modal-header">
+        <div class="modal-title" id="staffModalTitle">Add Staff Member</div>
+        <button class="modal-close" onclick="closeAddStaffModal()">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="field-row">
+          <label>Full Name *</label>
+          <input type="text" id="newStaffName" placeholder="e.g. Ms. Anna Kimani">
+        </div>
+        <div class="field-row">
+          <label>School Email * <span id="emailEditHint" style="font-weight:400;color:var(--ink-muted);font-size:0.76rem"></span></label>
+          <input type="email" id="newStaffEmail" placeholder="anna.kimani@arushameru.sc.tz">
+          <div class="field-hint">Must be an @arushameru.sc.tz address. Changing this updates all their subject assignments and homeroom links automatically.</div>
+        </div>
+
+        <div class="section-label" style="margin-top:20px">Roles (select any combination)</div>
+
+        <label class="role-check-row" for="chkAdmin">
+          <input type="checkbox" id="chkAdmin">
+          <div>
+            <div class="role-check-label">Administrator</div>
+            <div class="role-check-desc">Full access — manage staff, classes, approve and send report cards.</div>
+          </div>
+        </label>
+
+        <label class="role-check-row" for="chkHomeroom">
+          <input type="checkbox" id="chkHomeroom" onchange="toggleHomeroomField()">
+          <div style="flex:1">
+            <div class="role-check-label">Homeroom Teacher</div>
+            <div class="role-check-desc">Manages one class's roster, generates its report cards.</div>
+            <div id="homeroomClassField" style="display:none;margin-top:8px">
+              <select id="newStaffClass">
+                <option value="">Select their class…</option>
+                <? classesWithTrack.forEach(function(c){ ?><option value="<?= c.className ?>"><?= c.className ?></option><? }); ?>
+              </select>
+            </div>
+          </div>
+        </label>
+
+        <label class="role-check-row" for="chkAssistant">
+          <input type="checkbox" id="chkAssistant" onchange="toggleAssistantField()">
+          <div style="flex:1">
+            <div class="role-check-label">Assistant Teacher</div>
+            <div class="role-check-desc">Works alongside the homeroom teacher of ONE class — same roster, report card, and (for skill classes) rating access. Only for Nursery, Junior, Senior A/B, and Year 1–2, since only those classes have a second teacher.</div>
+            <div id="assistantClassField" style="display:none;margin-top:8px">
+              <select id="newStaffAssistantClass">
+                <option value="">Select the class they assist…</option>
+                <? classesWithTrack.forEach(function(c){ if(c.assistantEligible){ ?><option value="<?= c.className ?>"><?= c.className ?></option><? } }); ?>
+              </select>
+            </div>
+          </div>
+        </label>
+
+        <label class="role-check-row" for="chkCPA">
+          <input type="checkbox" id="chkCPA">
+          <div>
+            <div class="role-check-label">CPA Teacher</div>
+            <div class="role-check-desc">General label for a Music/Art/PE specialist. Actual class access still comes from Subject Teaching assignments below.</div>
+          </div>
+        </label>
+
+        <div class="field-hint" style="margin-top:12px">
+          Subject-teaching (Math, French, ICT, etc. — can span many Year 1–6 classes) is set below in "Assignments" for ANY staff member, regardless of the roles checked here.
+        </div>
+
+        <div class="result-box" id="addStaffResult"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeAddStaffModal()">Cancel</button>
+        <button class="btn btn-primary" id="addStaffBtn">Add Staff</button>
+      </div>
+    </div>
+  </div>
+
+  <?!= include('shell_close'); ?>
+</div>
+
+<script>
+var allStaff = [];
+var editingEmail = null;
+var classesWithTrack = <?!= JSON.stringify(classesWithTrack) ?>;
+
+(function populateClassCheckboxes() {
+  var numericBox = document.getElementById('numericClassCheckboxes');
+
+  classesWithTrack.forEach(function(c) {
+    if (!c.active) return;
+    if (c.track === 'Numeric') {
+      var item = document.createElement('label');
+      item.className = 'multiselect-item';
+      item.innerHTML = '<input type="checkbox" class="numclass-check" value="' + esc(c.className) + '"><span>' + esc(c.className) + '</span>';
+      numericBox.appendChild(item);
+    }
+  });
+
+  document.addEventListener('change', function(e) {
+    if (e.target.classList.contains('subj-check')) updateCount('subj-check', 'subjCount');
+    if (e.target.classList.contains('numclass-check')) updateCount('numclass-check', 'numClassCount');
+  });
+})();
+
+function updateCount(cls, targetId) {
+  var n = document.querySelectorAll('.' + cls + ':checked').length;
+  document.getElementById(targetId).textContent = n + ' selected';
+}
+
+function loadStaff() {
+  google.script.run
+    .withSuccessHandler(function(staff) {
+      allStaff = staff || [];
+      renderStaffTable(allStaff);
+      var sel = document.getElementById('assignEmail');
+      sel.innerHTML = '<option value="">Select staff…</option>';
+      staff.forEach(function(s) {
+        if (s.active) sel.add(new Option(s.fullName + ' (' + s.roleLabel + ')', s.email));
+      });
+    })
+    .withFailureHandler(function(e){ showToast(e.message||'Failed to load staff','error'); })
+    .getAllStaff();
+}
+
+function rolePills(s) {
+  var pills = '';
+  if (s.isAdmin)        pills += '<span class="pill pill-admin">Admin</span>';
+  if (s.isHomeroom)     pills += '<span class="pill pill-homeroom">Homeroom · ' + esc(s.homeroomClass||'') + '</span>';
+  if (s.assistantClass) pills += '<span class="pill pill-amber">Assistant · ' + esc(s.assistantClass) + '</span>';
+  if (s.isCPA)          pills += '<span class="pill pill-cpa">CPA</span>';
+  if (s.subjectCount > 0) pills += '<span class="pill pill-gray">' + s.subjectCount + ' teaching assignment' + (s.subjectCount===1?'':'s') + '</span>';
+  if (!s.isAdmin && !s.isHomeroom && !s.assistantClass && !s.isCPA && !s.subjectCount) pills += '<span class="pill pill-gray">No roles yet</span>';
+  return pills;
+}
+
+function renderStaffTable(staff) {
+  var body = document.getElementById('staffBody');
+  if (!staff.length) {
+    body.innerHTML = '<tr><td colspan="5"><div class="empty-state"><h3>No staff found</h3></div></td></tr>';
+    return;
+  }
+  body.innerHTML = staff.map(function(s) {
+    var col = avatarColor(s.email);
+    var init = s.fullName ? initials(s.fullName.split(' ')[0], s.fullName.split(' ').slice(-1)[0]) : '?';
+
+    return '<tr>' +
+      '<td class="primary"><div class="student-cell">' +
+        '<div class="avatar av-'+col+'">'+init+'</div>' +
+        '<span>'+esc(s.fullName||'–')+'</span>' +
+      '</div></td>' +
+      '<td style="color:var(--ink-muted)">'+esc(s.email)+'</td>' +
+      '<td><div class="role-pills-cell">'+rolePills(s)+'</div></td>' +
+      '<td><span class="pill '+(s.active?'pill-green':'pill-gray')+'">'+( s.active?'Active':'Inactive')+'</span></td>' +
+      '<td style="white-space:nowrap">' +
+        '<button class="btn btn-ghost btn-sm" title="Edit" onclick="editStaff('+JSON.stringify(s).replace(/"/g,'&quot;')+')">' +
+          '<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M9.5 1.5l2 2-7 7H2.5v-2z"/></svg>' +
+        '</button>' +
+        (s.active ? '<button class="btn btn-ghost btn-sm" title="Deactivate" onclick="deactivate(\''+esc(s.email)+'\')"><svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="6.5" cy="6.5" r="5"/><path d="M4 6.5h5"/></svg></button>' : '') +
+      '</td>' +
+    '</tr>';
+  }).join('');
+}
+
+function filterStaff() {
+  var q = document.getElementById('staffSearch').value.toLowerCase();
+  renderStaffTable(allStaff.filter(function(s){
+    return (s.fullName+' '+s.email+' '+s.roleLabel).toLowerCase().includes(q);
+  }));
+}
+
+function toggleHomeroomField() {
+  document.getElementById('homeroomClassField').style.display = document.getElementById('chkHomeroom').checked ? 'block' : 'none';
+}
+
+function toggleAssistantField() {
+  document.getElementById('assistantClassField').style.display = document.getElementById('chkAssistant').checked ? 'block' : 'none';
+}
+
+function openAddStaffModal(){
+  editingEmail = null;
+  document.getElementById('staffModalTitle').textContent = 'Add Staff Member';
+  document.getElementById('newStaffName').value  = '';
+  document.getElementById('newStaffEmail').value = '';
+  document.getElementById('emailEditHint').textContent = '';
+  document.getElementById('chkAdmin').checked = false;
+  document.getElementById('chkHomeroom').checked = false;
+  document.getElementById('chkCPA').checked = false;
+  document.getElementById('newStaffClass').value = '';
+  document.getElementById('chkAssistant').checked = false;
+  document.getElementById('newStaffAssistantClass').value = '';
+  toggleHomeroomField();
+  toggleAssistantField();
+  document.getElementById('addStaffBtn').textContent = 'Add Staff';
+  document.getElementById('addStaffResult').className = 'result-box';
+  document.getElementById('addStaffModal').classList.add('open');
+  document.getElementById('newStaffName').focus();
+}
+function closeAddStaffModal(){ document.getElementById('addStaffModal').classList.remove('open'); }
+
+function saveStaff() {
+  var btn = document.getElementById('addStaffBtn');
+  var res = document.getElementById('addStaffResult');
+  var data = {
+    fullName:       document.getElementById('newStaffName').value.trim(),
+    schoolEmail:    document.getElementById('newStaffEmail').value.trim(),
+    isAdmin:        document.getElementById('chkAdmin').checked,
+    isHomeroom:     document.getElementById('chkHomeroom').checked,
+    homeroomClass:  document.getElementById('newStaffClass').value,
+    assistantClass: document.getElementById('chkAssistant').checked ? document.getElementById('newStaffAssistantClass').value : '',
+    isCPA:          document.getElementById('chkCPA').checked
+  };
+
+  if (!data.fullName)    { res.className='result-box error'; res.style.display='block'; res.textContent='Full name required.'; return; }
+  if (!data.schoolEmail) { res.className='result-box error'; res.style.display='block'; res.textContent='Email required.'; return; }
+  if (data.isHomeroom && !data.homeroomClass) { res.className='result-box error'; res.style.display='block'; res.textContent='Select a homeroom class.'; return; }
+  if (document.getElementById('chkAssistant').checked && !data.assistantClass) { res.className='result-box error'; res.style.display='block'; res.textContent='Select the class they assist.'; return; }
+
+  btn.disabled=true; btn.textContent='Adding…'; res.className='result-box';
+
+  google.script.run
+    .withSuccessHandler(function() {
+      btn.disabled=false; btn.textContent='Add Staff';
+      res.className='result-box success'; res.style.display='block';
+      res.textContent = data.fullName + ' added successfully.';
+      showToast(data.fullName + ' added', 'success');
+      setTimeout(function(){ closeAddStaffModal(); loadStaff(); }, 1000);
+    })
+    .withFailureHandler(function(e){ btn.disabled=false; btn.textContent='Add Staff'; res.className='result-box error'; res.style.display='block'; res.textContent=e.message; })
+    .addStaffMember(data);
+}
+
+function editStaff(s) {
+  editingEmail = s.email;
+  document.getElementById('staffModalTitle').textContent = 'Edit Staff — ' + s.fullName;
+  document.getElementById('newStaffName').value  = s.fullName || '';
+  document.getElementById('newStaffEmail').value = s.email || '';
+  document.getElementById('emailEditHint').textContent = '(editable)';
+  document.getElementById('chkAdmin').checked    = !!s.isAdmin;
+  document.getElementById('chkHomeroom').checked = !!s.isHomeroom;
+  document.getElementById('chkCPA').checked      = !!s.isCPA;
+  document.getElementById('newStaffClass').value = s.homeroomClass || '';
+  document.getElementById('chkAssistant').checked = !!s.assistantClass;
+  document.getElementById('newStaffAssistantClass').value = s.assistantClass || '';
+  toggleHomeroomField();
+  toggleAssistantField();
+
+  document.getElementById('addStaffBtn').textContent = 'Save Changes';
+  document.getElementById('addStaffResult').className = 'result-box';
+  document.getElementById('addStaffModal').classList.add('open');
+}
+
+function saveStaffEdit() {
+  var btn = document.getElementById('addStaffBtn');
+  var res = document.getElementById('addStaffResult');
+
+  var newEmail = document.getElementById('newStaffEmail').value.trim();
+  var updates = {
+    fullName:       document.getElementById('newStaffName').value.trim(),
+    isAdmin:        document.getElementById('chkAdmin').checked,
+    isHomeroom:     document.getElementById('chkHomeroom').checked,
+    homeroomClass:  document.getElementById('newStaffClass').value,
+    assistantClass: document.getElementById('chkAssistant').checked ? document.getElementById('newStaffAssistantClass').value : '',
+    isCPA:          document.getElementById('chkCPA').checked
+  };
+  if (newEmail && newEmail.toLowerCase() !== editingEmail.toLowerCase()) {
+    updates.newEmail = newEmail;
+  }
+
+  if (updates.isHomeroom && !updates.homeroomClass) {
+    res.className='result-box error'; res.style.display='block'; res.textContent='Select a homeroom class.'; return;
+  }
+  if (document.getElementById('chkAssistant').checked && !updates.assistantClass) {
+    res.className='result-box error'; res.style.display='block'; res.textContent='Select the class they assist.'; return;
+  }
+
+  btn.disabled = true; btn.textContent = 'Saving…'; res.className = 'result-box';
+
+  google.script.run
+    .withSuccessHandler(function() {
+      btn.disabled = false; btn.textContent = 'Save Changes';
+      showToast('Staff member updated', 'success');
+      closeAddStaffModal();
+      loadStaff();
+    })
+    .withFailureHandler(function(e) {
+      btn.disabled = false; btn.textContent = 'Save Changes';
+      res.className = 'result-box error'; res.style.display = 'block';
+      res.textContent = e.message;
+    })
+    .updateStaffMember(editingEmail, updates);
+}
+
+document.getElementById('addStaffBtn').addEventListener('click', function() {
+  if (editingEmail) { saveStaffEdit(); } else { saveStaff(); }
+});
+
+function deactivate(email) {
+  if (!confirm('Deactivate ' + email + '? They will immediately lose access to the gradebook.')) return;
+  google.script.run
+    .withSuccessHandler(function(){ showToast('Staff deactivated','success'); loadStaff(); })
+    .withFailureHandler(function(e){ showToast(e.message,'error'); })
+    .updateStaffMember(email, {active: false});
+}
+
+function loadAssignments() {
+  var email = document.getElementById('assignEmail').value;
+  var widgets = document.getElementById('addAssignWidgets');
+  if (!email) { widgets.style.display = 'none'; return; }
+
+  widgets.style.display = 'grid';
+  document.querySelectorAll('.subj-check, .numclass-check').forEach(function(cb){ cb.checked = false; });
+  updateCount('subj-check','subjCount'); updateCount('numclass-check','numClassCount');
+
+  document.getElementById('assignmentsArea').innerHTML = '<div class="loading-state"><div class="spinner"></div></div>';
+
+  google.script.run
+    .withSuccessHandler(function(allAssignments) {
+      var area = document.getElementById('assignmentsArea');
+      // Filter client-side for the selected teacher
+      var assignments = allAssignments.filter(function(a) {
+        return a.teacherEmail && a.teacherEmail.toLowerCase() === email.toLowerCase();
+      });
+      if (!assignments.length) {
+        area.innerHTML = '<div style="font-size:0.84rem;color:var(--ink-muted);padding:8px 0">No assignments yet.</div>';
+        return;
+      }
+      area.innerHTML = '<div class="table-wrap"><table><thead><tr><th>Subject / Access</th><th>Class</th><th></th></tr></thead><tbody>' +
+        assignments.map(function(a) {
+          return '<tr><td>'+esc(a.subjectName)+'</td><td><span class="pill pill-blue">'+esc(a.className)+'</span></td>' +
+            '<td><button class="btn btn-danger btn-sm" onclick="removeAssignment(\''+esc(a.teacherEmail)+'\',\''+esc(a.subjectName)+'\',\''+esc(a.className)+'\')">Remove</button></td></tr>';
+        }).join('') +
+      '</tbody></table></div>';
+    })
+    .withFailureHandler(function(e){ document.getElementById('assignmentsArea').innerHTML='<div class="result-box error" style="display:block">'+e.message+'</div>'; })
+    .getStaffSubjectAssignments();
+}
+
+function bulkAssignSubjects() {
+  var email = document.getElementById('assignEmail').value;
+  var res = document.getElementById('subjectAssignResult');
+  var btn = document.getElementById('bulkSubjectBtn');
+
+  var subjects = Array.from(document.querySelectorAll('.subj-check:checked')).map(function(cb){return cb.value;});
+  var classes  = Array.from(document.querySelectorAll('.numclass-check:checked')).map(function(cb){return cb.value;});
+
+  if (!subjects.length || !classes.length) {
+    res.className='result-box error'; res.style.display='block';
+    res.textContent = 'Select at least one subject and one class.';
+    return;
+  }
+
+  btn.disabled = true; btn.textContent = 'Assigning…'; res.className = 'result-box';
+
+  // Build cross-product of subjects × classes as assignment objects
+  var assignments = [];
+  subjects.forEach(function(subj) {
+    classes.forEach(function(cls) {
+      assignments.push({ subjectName: subj, className: cls });
+    });
+  });
+
+  google.script.run
+    .withSuccessHandler(function(r) {
+      btn.disabled = false; btn.textContent = 'Assign';
+      res.className = 'result-box success'; res.style.display = 'block';
+      res.textContent = r.added + ' assignment(s) added' + (r.skippedDuplicates ? ', ' + r.skippedDuplicates + ' already existed' : '') + '.';
+      showToast(r.added + ' assignments added', 'success');
+      loadAssignments();
+      loadStaff();
+    })
+    .withFailureHandler(function(e) {
+      btn.disabled = false; btn.textContent = 'Assign';
+      res.className = 'result-box error'; res.style.display = 'block';
+      res.textContent = e.message;
+    })
+    .addStaffSubjectAssignmentsBulk(email, assignments);
+}
+
+function removeAssignment(email, subject, cls) {
+  if (!confirm('Remove this assignment from ' + email + '?')) return;
+  google.script.run
+    .withSuccessHandler(function(){ showToast('Assignment removed','success'); loadAssignments(); loadStaff(); })
+    .withFailureHandler(function(e){ showToast(e.message,'error'); })
+    .removeStaffSubjectAssignment(email, subject, cls);
+}
+
+function esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+loadStaff();
+</script>
+</body>
+</html>

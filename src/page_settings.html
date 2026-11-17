@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings — AMIS Gradebook</title>
+  <?!= include('styles'); ?>
+</head>
+<body>
+<div class="app-shell">
+  <?!= includeWithData('shell', shellData); ?>
+
+  <div class="page-header">
+    <h1>Settings</h1>
+    <p>Manage academic term, classes, and subjects. Changes take effect immediately for all users.</p>
+  </div>
+
+  <!-- ─── TERM CONTROL ─────────────────────────────────── -->
+  <div class="section-label">Academic Period</div>
+  <div class="card" style="margin-bottom:20px">
+    <div style="font-size:0.9rem;font-weight:600;color:var(--ink);margin-bottom:4px">Current Term</div>
+    <p style="font-size:0.82rem;color:var(--ink-muted);margin-bottom:14px">All grade entry screens use this term automatically. Teachers never need to select it themselves.</p>
+    <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+      <div style="flex:1;min-width:140px">
+        <label>Term</label>
+        <select id="selTerm">
+          <option value="Term 1" <?= currentTerm==='Term 1'?'selected':'' ?>>Term 1</option>
+          <option value="Term 2" <?= currentTerm==='Term 2'?'selected':'' ?>>Term 2</option>
+          <option value="Term 3" <?= currentTerm==='Term 3'?'selected':'' ?>>Term 3</option>
+        </select>
+      </div>
+      <div style="flex:1;min-width:140px">
+        <label>Academic Year</label>
+        <input type="text" id="selYear" value="<?= currentYear ?>" placeholder="e.g. 2026-2027">
+      </div>
+      <button class="btn btn-primary" onclick="savePeriod()" id="savePeriodBtn">Save</button>
+    </div>
+    <div class="result-box" id="periodResult"></div>
+  </div>
+
+
+  <!-- ─── ASSESSMENT TYPE CONTROL ──────────────────────── -->
+  <div class="section-label" style="margin-top:24px">Active Assessment Window</div>
+  <div class="card" style="margin-bottom:20px">
+    <div style="font-size:0.9rem;font-weight:600;color:var(--ink);margin-bottom:4px">Current Assessment Type</div>
+    <p style="font-size:0.82rem;color:var(--ink-muted);margin-bottom:14px">Choose how far the term has got. Each choice also keeps the earlier periods open, so teachers can still enter or correct them. Periods that come later stay locked until you select them. Admin accounts are never locked out.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap" id="assessmentBtns">
+      <button class="btn" onclick="setAssessType('Monthly')" id="btn-Monthly" style="flex:1;min-width:100px">Monthly</button>
+      <button class="btn" onclick="setAssessType('Midterm')" id="btn-Midterm" style="flex:1;min-width:100px">Midterm</button>
+      <button class="btn" onclick="setAssessType('Endterm')" id="btn-Endterm" style="flex:1;min-width:100px">Endterm</button>
+    </div>
+    <div id="assessRule" style="margin-top:14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:0.82rem;color:var(--ink-secondary)" aria-live="polite"></div>
+    <div class="result-box" id="assessResult"></div>
+  </div>
+
+
+  <!-- ─── CLASS MANAGEMENT ─────────────────────────────── -->
+  <div class="section-label" style="margin-top:28px">Classes & Streams</div>
+  <p style="font-size:0.82rem;color:var(--ink-muted);margin-bottom:14px">Add a new class or stream. Once added it appears in all grade entry and report card screens immediately.</p>
+
+  <div class="card" style="margin-bottom:16px">
+    <div style="font-size:0.9rem;font-weight:600;color:var(--ink);margin-bottom:12px">Add New Class</div>
+    <div class="field-group">
+      <div class="field-row">
+        <label>Class Name *</label>
+        <input type="text" id="newClassName" placeholder="e.g. Year 2D, Year 3D…">
+      </div>
+      <div class="field-row">
+        <label>Track *</label>
+        <select id="newClassTrack">
+          <option value="">Select…</option>
+          <option value="Numeric">Numeric (Year 1-6)</option>
+          <option value="Skill-4">Skill-4 (Junior/Senior)</option>
+          <option value="Skill-3">Skill-3 (Nursery)</option>
+        </select>
+      </div>
+    </div>
+    <div class="field-group">
+      <div class="field-row">
+        <label>Homeroom Teacher Name</label>
+        <input type="text" id="newClassTeacher" placeholder="e.g. Ms. Anna">
+      </div>
+      <div class="field-row">
+        <label>Homeroom Teacher Email</label>
+        <input type="email" id="newClassEmail" placeholder="teacher@arushameru.sc.tz">
+      </div>
+    </div>
+    <div class="modal-footer" style="padding:0;justify-content:flex-start;margin-top:4px">
+      <button class="btn btn-primary" onclick="addNewClass()" id="addClassBtn">Add Class</button>
+    </div>
+    <div class="result-box" id="addClassResult"></div>
+  </div>
+
+  <!-- EXISTING CLASSES -->
+  <div class="section-label">All Classes</div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th>Class</th><th>Track</th><th>Homeroom Teacher</th><th>Students</th><th>Status</th>
+      </tr></thead>
+      <tbody id="classTableBody">
+        <tr><td colspan="5"><div class="loading-state"><div class="spinner"></div></div></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ─── SUBJECT MANAGEMENT ──────────────────────────── -->
+  <div class="section-label" style="margin-top:28px">Subjects & Competencies</div>
+  <div class="card" style="margin-bottom:16px">
+    <div style="font-size:0.9rem;font-weight:600;color:var(--ink);margin-bottom:12px">Add Subject or Competency</div>
+    <div class="field-group">
+      <div class="field-row">
+        <label>Name *</label>
+        <input type="text" id="newSubjectName" placeholder="e.g. Kiswahili, Problem solving…">
+      </div>
+      <div class="field-row">
+        <label>Track *</label>
+        <select id="newSubjectTrack">
+          <option value="">Select…</option>
+          <option value="Numeric">Numeric</option>
+          <option value="Skill-4">Skill-4</option>
+          <option value="Skill-3">Skill-3</option>
+        </select>
+      </div>
+    </div>
+    <div class="field-row">
+      <label>Type *</label>
+      <select id="newSubjectType">
+        <option value="">Select…</option>
+        <option value="Academic">Academic (scored 0-100)</option>
+        <option value="CPA">CPA (Music/Art/PE rubric)</option>
+        <option value="Competency">Competency (skill rating)</option>
+      </select>
+    </div>
+    <button class="btn btn-primary" onclick="addNewSubject()" id="addSubjectBtn" style="margin-top:4px">Add</button>
+    <div class="result-box" id="addSubjectResult"></div>
+  </div>
+
+  <!-- EXISTING SUBJECTS -->
+  <div class="section-label">All Subjects</div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th>Subject</th><th>Track</th><th>Type</th><th>Status</th>
+      </tr></thead>
+      <tbody id="subjectTableBody">
+        <tr><td colspan="4"><div class="loading-state"><div class="spinner"></div></div></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ─── STAFF NAV ───────────────────────────────────── -->
+  <div class="section-label" style="margin-top:28px">Staff & Access</div>
+  <div class="card">
+    <div style="font-size:0.9rem;font-weight:600;color:var(--ink);margin-bottom:6px">Manage Teacher Accounts</div>
+    <p style="font-size:0.82rem;color:var(--ink-muted);margin-bottom:14px">Add, deactivate and assign subjects to staff members.</p>
+    <a href="<?= shellData.baseUrl ?>?page=staff" target="_top" class="btn btn-outline">
+      Open Staff Management →
+    </a>
+  </div>
+
+  <?!= include('shell_close'); ?>
+</div>
+
+<script>
+// ─── HELPERS ───────────────────────────────────────────
+function esc(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// ─── ACADEMIC PERIOD ───────────────────────────────────
+function savePeriod() {
+  var btn  = document.getElementById('savePeriodBtn');
+  var res  = document.getElementById('periodResult');
+  var term = document.getElementById('selTerm').value;
+  var year = document.getElementById('selYear').value.trim();
+
+  if (!/^\d{4}-\d{4}$/.test(year)) {
+    res.className = 'result-box error';
+    res.style.display = 'block';
+    res.textContent = 'Year must be in format YYYY-YYYY (e.g. 2026-2027)';
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Saving…';
+  res.className = 'result-box';
+
+  google.script.run
+    .withSuccessHandler(function() {
+      google.script.run
+        .withSuccessHandler(function() {
+          btn.disabled = false;
+          btn.textContent = 'Save';
+          res.className = 'result-box success';
+          res.style.display = 'block';
+          res.textContent = 'Academic period set to ' + term + ' · ' + year;
+          showToast('Period updated', 'success');
+        })
+        .withFailureHandler(function(e) {
+          btn.disabled = false;
+          btn.textContent = 'Save';
+          res.className = 'result-box error';
+          res.style.display = 'block';
+          res.textContent = e.message;
+        })
+        .setAcademicYear(year);
+    })
+    .withFailureHandler(function(e) {
+      btn.disabled = false;
+      btn.textContent = 'Save';
+      res.className = 'result-box error';
+      res.style.display = 'block';
+      res.textContent = e.message;
+    })
+    .setCurrentTerm(term);
+}
+
+// ─── ASSESSMENT TYPE ───────────────────────────────────
+var ASSESS_ORDER = ['Monthly', 'Midterm', 'Endterm'];
+
+// What teachers can enter for each choice (Monthly -> Midterm -> Endterm)
+function assessRuleText(type) {
+  var i = ASSESS_ORDER.indexOf(type); if (i < 0) i = 0;
+  var open = ASSESS_ORDER.slice(0, i + 1), locked = ASSESS_ORDER.slice(i + 1);
+  var h = '<span style="font-weight:600;color:var(--ink)">Teachers can enter:</span>';
+  ASSESS_ORDER.forEach(function(t) {
+    var isOpen = open.indexOf(t) !== -1;
+    h += '<span class="pill ' + (isOpen ? 'pill-green' : 'pill-gray') + '">' + t + (isOpen ? '' : ' (locked)') + '</span>';
+  });
+  return h;
+}
+
+function highlightAssessBtn(type) {
+  ASSESS_ORDER.forEach(function(t) {
+    var btn = document.getElementById('btn-' + t);
+    if (!btn) return;
+    btn.className = (t === type) ? 'btn btn-primary' : 'btn btn-outline';
+  });
+  var rule = document.getElementById('assessRule');
+  if (rule) rule.innerHTML = assessRuleText(type);
+}
+
+var currentAssessSetting = null, assessArmed = null, assessArmTimer = null;
+
+function setAssessType(type) {
+  var res = document.getElementById('assessResult');
+  res.className = 'result-box';
+
+  // Going back to an earlier period locks the later ones again, so ask once before doing it
+  if (currentAssessSetting && ASSESS_ORDER.indexOf(type) < ASSESS_ORDER.indexOf(currentAssessSetting) && assessArmed !== type) {
+    var nowLocked = ASSESS_ORDER.slice(ASSESS_ORDER.indexOf(type) + 1);
+    assessArmed = type;
+    res.className = 'result-box warning';
+    res.style.display = 'block';
+    res.textContent = 'This will lock ' + nowLocked.join(' and ') + ' for teachers. Marks already saved are kept. Tap ' + type + ' again to confirm.';
+    clearTimeout(assessArmTimer);
+    assessArmTimer = setTimeout(function() { assessArmed = null; res.style.display = 'none'; }, 6000);
+    return;
+  }
+  assessArmed = null; clearTimeout(assessArmTimer);
+
+  google.script.run
+    .withSuccessHandler(function() {
+      currentAssessSetting = type;
+      highlightAssessBtn(type);
+      res.className = 'result-box success';
+      res.style.display = 'block';
+      var i = ASSESS_ORDER.indexOf(type);
+      var lockedNow = ASSESS_ORDER.slice(i + 1);
+      res.textContent = 'Assessment window set to ' + type + '. Teachers can now enter ' + ASSESS_ORDER.slice(0, i + 1).join(' + ') +
+        (lockedNow.length ? '. ' + lockedNow.join(' and ') + (lockedNow.length > 1 ? ' are' : ' is') + ' locked until you select ' + (lockedNow.length > 1 ? 'them' : 'it') + '.' : '.');
+      showToast(type + ' is now active', 'success');
+    })
+    .withFailureHandler(function(e) {
+      res.className = 'result-box error';
+      res.style.display = 'block';
+      res.textContent = e.message;
+    })
+    .setCurrentAssessmentType(type);
+}
+
+// ─── CLASS MANAGEMENT ──────────────────────────────────
+function addNewClass() {
+  var btn     = document.getElementById('addClassBtn');
+  var res     = document.getElementById('addClassResult');
+  var name    = document.getElementById('newClassName').value.trim();
+  var track   = document.getElementById('newClassTrack').value;
+  var teacher = document.getElementById('newClassTeacher').value.trim();
+  var email   = document.getElementById('newClassEmail').value.trim();
+
+  if (!name)  { res.className = 'result-box error'; res.style.display = 'block'; res.textContent = 'Class name required.'; return; }
+  if (!track) { res.className = 'result-box error'; res.style.display = 'block'; res.textContent = 'Track required.'; return; }
+
+  btn.disabled = true;
+  btn.textContent = 'Adding…';
+  res.className = 'result-box';
+
+  google.script.run
+    .withSuccessHandler(function() {
+      btn.disabled = false;
+      btn.textContent = 'Add Class';
+      res.className = 'result-box success';
+      res.style.display = 'block';
+      res.textContent = name + ' added successfully.';
+      document.getElementById('newClassName').value = '';
+      showToast(name + ' added', 'success');
+      loadClassTable();  // refresh the table
+    })
+    .withFailureHandler(function(e) {
+      btn.disabled = false;
+      btn.textContent = 'Add Class';
+      res.className = 'result-box error';
+      res.style.display = 'block';
+      res.textContent = e.message;
+    })
+    .addClass({className: name, track: track, homeroomTeacher: teacher, homeroomEmail: email});
+}
+
+// ─── SUBJECT MANAGEMENT ────────────────────────────────
+function addNewSubject() {
+  var btn  = document.getElementById('addSubjectBtn');
+  var res  = document.getElementById('addSubjectResult');
+  var name = document.getElementById('newSubjectName').value.trim();
+  var track = document.getElementById('newSubjectTrack').value;
+  var type = document.getElementById('newSubjectType').value;
+
+  if (!name)  { res.className = 'result-box error'; res.style.display = 'block'; res.textContent = 'Name required.'; return; }
+  if (!track) { res.className = 'result-box error'; res.style.display = 'block'; res.textContent = 'Track required.'; return; }
+  if (!type)  { res.className = 'result-box error'; res.style.display = 'block'; res.textContent = 'Type required.'; return; }
+
+  btn.disabled = true;
+  btn.textContent = 'Adding…';
+  res.className = 'result-box';
+
+  google.script.run
+    .withSuccessHandler(function() {
+      btn.disabled = false;
+      btn.textContent = 'Add';
+      res.className = 'result-box success';
+      res.style.display = 'block';
+      res.textContent = name + ' added successfully.';
+      document.getElementById('newSubjectName').value = '';
+      showToast(name + ' added', 'success');
+      loadSubjectTable();  // refresh the subjects table
+    })
+    .withFailureHandler(function(e) {
+      btn.disabled = false;
+      btn.textContent = 'Add';
+      res.className = 'result-box error';
+      res.style.display = 'block';
+      res.textContent = e.message;
+    })
+    .addSubject({subjectName: name, track: track, subjectType: type});
+}
+
+// ─── CLASS TABLE ───────────────────────────────────────
+function loadClassTable() {
+  google.script.run
+    .withSuccessHandler(function(classes) {
+      var body = document.getElementById('classTableBody');
+      if (!classes.length) {
+        body.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--ink-muted)">No classes found.</td></tr>';
+        return;
+      }
+      body.innerHTML = classes.map(function(c) {
+        var trackCls = c.track === 'Numeric' ? 'pill-numeric'
+                     : c.track === 'Skill-4' ? 'pill-skill4'
+                     : 'pill-skill3';
+        return '<tr>' +
+          '<td class="primary">' + esc(c.className) + '</td>' +
+          '<td><span class="pill ' + trackCls + '">' + esc(c.track) + '</span></td>' +
+          '<td>' + esc(c.homeroomTeacher || '—') + '</td>' +
+          '<td>' + c.studentCount + '</td>' +
+          '<td><span class="pill ' + (c.active ? 'pill-green' : 'pill-gray') + '">' + (c.active ? 'Active' : 'Inactive') + '</span></td>' +
+        '</tr>';
+      }).join('');
+    })
+    .getClassesWithStudentCounts();
+}
+
+// ─── SUBJECT TABLE ─────────────────────────────────────
+function loadSubjectTable() {
+  google.script.run
+    .withSuccessHandler(function(subjects) {
+      var body = document.getElementById('subjectTableBody');
+      if (!subjects.length) {
+        body.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--ink-muted)">No subjects found.</td></tr>';
+        return;
+      }
+      body.innerHTML = subjects.map(function(s) {
+        var trackCls = s.track === 'Numeric' ? 'pill-numeric'
+                     : s.track === 'Skill-4' ? 'pill-skill4'
+                     : 'pill-skill3';
+        var typeCls = s.subjectType === 'Academic' ? 'pill-blue'
+                    : s.subjectType === 'CPA' ? 'pill-orange'
+                    : 'pill-purple';
+        return '<tr>' +
+          '<td class="primary">' + esc(s.subjectName) + '</td>' +
+          '<td><span class="pill ' + trackCls + '">' + esc(s.track) + '</span></td>' +
+          '<td><span class="pill ' + typeCls + '">' + esc(s.subjectType) + '</span></td>' +
+          '<td><span class="pill ' + (s.isActive ? 'pill-green' : 'pill-gray') + '">' + (s.isActive ? 'Active' : 'Inactive') + '</span></td>' +
+        '</tr>';
+      }).join('');
+    })
+    .getAllSubjects();
+}
+
+// ─── INIT ──────────────────────────────────────────────
+(function init() {
+  // Load assessment type and highlight the active button
+  google.script.run
+    .withSuccessHandler(function(type) {
+      currentAssessSetting = type;
+      highlightAssessBtn(type);
+    })
+    .getCurrentAssessmentType();
+
+  // Load class table (now with real student counts)
+  loadClassTable();
+
+  // Load subject table
+  loadSubjectTable();
+})();
+</script>
+</body>
+</html>

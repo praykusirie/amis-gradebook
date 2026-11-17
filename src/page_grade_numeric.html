@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grade Entry — AMIS Gradebook</title>
+  <?!= include('styles'); ?>
+  <style>
+    .step-bar { display:flex; gap:4px; margin-bottom:20px; }
+    .step-btn {
+      flex:1; padding:8px; border-radius:var(--r-md);
+      border:1.5px solid var(--rule-strong);
+      background:var(--bg); font-family:inherit;
+      font-size:0.82rem; font-weight:600;
+      cursor:pointer; color:var(--ink-muted);
+      transition:all var(--t);
+    }
+    .step-btn.active { background:var(--brand); border-color:var(--brand); color:#fff; }
+    .step-btn.done   { background:var(--green-bg); border-color:var(--green); color:var(--green); }
+    .step-btn { display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:40px; }
+    .step-btn:disabled { opacity:.55; cursor:default; }
+    .step-btn.is-current:not(.active):not(.locked) { border-color:var(--green); }
+    /* A period the admin has not opened yet: looks switched off, but can be tapped to look at the marks */
+    .step-btn.locked { background:var(--bg-page); border-style:dashed; color:var(--ink-faint); }
+    .step-btn.locked.active { border-style:solid; border-color:var(--ink-muted); color:var(--ink-secondary); }
+    .window-note { font-size:0.78rem; color:var(--ink-muted); margin:-10px 0 14px; line-height:1.45; }
+    .lock-note {
+      display:flex; gap:10px; align-items:flex-start; padding:11px 12px; margin-bottom:12px;
+      background:var(--amber-bg); color:#8A4B00; border:1px solid #F0C97E; border-radius:var(--r-md);
+      font-size:0.82rem; line-height:1.45;
+    }
+    .lock-note svg { flex:none; margin-top:2px; }
+    .lock-note > div { flex:1; min-width:0; }
+    .lock-note .btn { margin-top:8px; }
+    .score-input:disabled { background:var(--bg-page); color:var(--ink-secondary); -webkit-text-fill-color:var(--ink-secondary); opacity:1; cursor:not-allowed; }
+
+    .keyboard-hint { font-size:0.72rem; color:var(--ink-faint); margin-bottom:12px; }
+
+    /* ── Marks table ── */
+    .grade-table thead th { min-width:0; }
+    .grade-table th.col-n, .grade-table td.col-n { width:44px; color:var(--ink-faint); font-size:0.78rem; }
+    .grade-table td.col-name { min-width:150px; font-weight:500; color:var(--ink); }
+
+    .score-input {
+      width:76px; height:44px; padding:0 8px; text-align:center;
+      font-size:16px; font-weight:600; font-variant-numeric:tabular-nums;
+    }
+    .score-input.bad { border-color:var(--red); background:var(--red-bg); animation:shakeX .25s; }
+    @keyframes shakeX { 25%{transform:translateX(-3px)} 75%{transform:translateX(3px)} }
+    @media (prefers-reduced-motion: reduce) { .score-input.bad { animation:none; } }
+
+    .tbl-tools { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; font-size:0.78rem; color:var(--ink-muted); }
+
+    /* ── Sync banner (offline / waiting to send) ── */
+    .sync-banner {
+      display:none; align-items:center; gap:10px; flex-wrap:wrap;
+      border-radius:var(--r-md); padding:10px 12px; margin-bottom:14px;
+      font-size:0.82rem; line-height:1.4;
+    }
+    .sync-banner.show { display:flex; }
+    .sync-banner.warn { background:var(--amber-bg); color:#8A4B00; border:1px solid #F0C97E; }
+    .sync-banner.info { background:var(--blue-bg); color:#1558B0; border:1px solid #B9D3FA; }
+    .sync-banner span { flex:1; min-width:180px; }
+
+    /* ── Save bar ── */
+    .save-bar {
+      position:sticky; bottom:0; left:0; right:0; z-index:15;
+      background:var(--bg);
+      border-top:1px solid var(--rule);
+      padding:12px 0;
+      display:flex; align-items:center; gap:12px;
+      margin-top:16px;
+    }
+    .sb-info { flex:1; min-width:0; }
+    .sb-title { font-size:0.82rem; font-weight:600; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .sb-sub   { font-size:0.74rem; color:var(--ink-muted); }
+    .sb-state { font-size:0.74rem; font-weight:600; margin-top:1px; }
+    .sb-state.ok   { color:var(--green); }
+    .sb-state.warn { color:var(--amber); }
+    .sb-state.off  { color:var(--red); }
+    #saveGradesBtn { min-height:44px; padding-inline:20px; }
+
+    /* ── Phone ── */
+    @media (max-width: 767px) {
+      .page-header p, .keyboard-hint { display:none; }
+      .page-header { margin-bottom:10px; }
+      #selectorCard { padding:12px; margin-bottom:12px !important; }
+      #selectorCard .field-group { grid-template-columns:1fr 1fr; gap:8px; }
+      #selectorCard label { font-size:0.72rem; margin-bottom:3px; }
+      #selectorCard select { padding:9px 28px 9px 10px; font-size:16px; }
+      .step-bar { margin-bottom:12px; }
+      .step-btn { min-height:44px; padding:8px 4px; font-size:0.8rem; }
+      .window-note { margin:-4px 0 12px; }
+      .grade-table th.col-n, .grade-table td.col-n { display:none; }
+      .grade-table td { padding:8px 10px; }
+      .grade-table th { padding:9px 10px; }
+      .save-bar {
+        margin-inline:-14px; padding:10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+        box-shadow:0 -4px 14px rgba(0,0,0,0.07);
+      }
+    }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <?!= includeWithData('shell', shellData); ?>
+
+  <div class="page-header">
+    <h1>Grade Entry</h1>
+    <p>Enter marks for each student. Save anytime — you can come back to finish later.</p>
+  </div>
+
+  <!-- SELECTORS -->
+  <div class="card" id="selectorCard" style="margin-bottom:20px">
+    <div class="field-group" style="gap:12px">
+      <div class="field-row" style="margin-bottom:0" id="classFieldWrap">
+        <label for="selClass">Class</label>
+        <select id="selClass" onchange="onClassChange()">
+          <option value="">Select class…</option>
+        </select>
+      </div>
+      <div class="field-row" style="margin-bottom:0">
+        <label for="selSubject">Subject</label>
+        <select id="selSubject" onchange="loadGradeData()" disabled>
+          <option value="">Select subject…</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- ASSESSMENT TYPE STEPS -->
+  <div class="step-bar" id="stepBar" role="group" aria-label="Assessment period"></div>
+  <p class="window-note" id="windowNote"></p>
+
+  <p class="keyboard-hint">
+    Showing: <strong id="activeTypeLabel">–</strong> &nbsp;·&nbsp; Tip: press <kbd style="background:var(--bg-page);border:1px solid var(--rule-strong);border-radius:3px;padding:1px 5px;font-size:0.72rem">Tab</kbd> or <kbd style="background:var(--bg-page);border:1px solid var(--rule-strong);border-radius:3px;padding:1px 5px;font-size:0.72rem">Enter</kbd> to move between score fields.
+  </p>
+
+  <!-- Offline / waiting-to-send notice -->
+  <div class="sync-banner" id="syncBanner" role="status" aria-live="polite">
+    <span id="syncText"></span>
+    <button class="btn btn-outline btn-sm" id="syncBtn" onclick="flushQueued(true)" style="display:none">Send now</button>
+  </div>
+
+  <!-- GRADE TABLE -->
+  <div id="gradeArea">
+    <div class="empty-state">
+      <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="6" y="4" width="36" height="40" rx="3"/><path d="M14 14h20M14 22h20M14 30h12"/></svg>
+      <h3>Select a class and subject</h3>
+      <p>Choose from the dropdowns above to start entering grades.</p>
+    </div>
+  </div>
+
+  <?!= include('shell_close'); ?>
+</div>
+
+<script>
+// Printed as plain text and compared, so the word false can never be mistaken for true.
+var isAdmin = ('<?!= shellData.staffRecord.isAdmin ? "true" : "false" ?>' === 'true');
+var myClass = '<?= shellData.staffRecord.homeroomClass ?>';
+var myEmail = '<?= shellData.staffRecord.email || "" ?>';
+var currentAssessment = 'Monthly';
+var adminActiveType = 'Monthly';   // the period the admin selected in Settings
+var TYPES = ['Monthly', 'Midterm', 'Endterm'];
+var openTypes = ['Monthly'];       // periods this user may enter marks for right now
+var windowKnown = false;           // true once the admin's setting has been read
+var currentTerm = '';
+var currentClass = '';
+var currentSubject = '';
+
+// ── Draft storage (marks are kept on this phone until they reach the gradebook) ──
+var LS = null;
+try { LS = window.localStorage; LS.setItem('_amis_t', '1'); LS.removeItem('_amis_t'); } catch (e) { LS = null; }
+var PREFIX = 'amis.grades.v1|' + String(myEmail).toLowerCase() + '|';
+
+var ctx = null;          // the table currently on screen
+var flushing = false;    // a background send of queued marks is running
+var saving = false;      // the Save button send is running
+var restoredCount = 0;
+
+var ICONS = {
+  Monthly: '<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="1" y="2" width="11" height="9" rx="1"/><path d="M1 5h11"/><path d="M4 1v2M9 1v2"/></svg>',
+  Midterm: '<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5"/><path d="M6.5 4v2.5l2 2"/></svg>',
+  Endterm: '<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M1 12l4-4 3 3 5-7"/></svg>',
+  lock:    '<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.8" width="8" height="5.7" rx="1.2"/><path d="M4.3 5.8V4.2a2.2 2.2 0 014.4 0v1.6"/></svg>'
+};
+function lockIcon(px) { return ICONS.lock.replace(/width="13" height="13"/, 'width="' + px + '" height="' + px + '"'); }
+
+// The ladder: Monthly -> Midterm -> Endterm. Each period the admin selects also opens the ones before it.
+// (The gradebook enforces the same rule when marks are saved. Admins are never blocked.)
+function openFor(current) { var i = TYPES.indexOf(current); if (i < 0) i = 0; return TYPES.slice(0, i + 1); }
+function applyWindow(current, open) {
+  adminActiveType = current;
+  // The server tells us what is open for this user; the rule below is only a fallback
+  openTypes = (open && open.length) ? open.slice() : (isAdmin ? TYPES.slice() : openFor(current));
+  windowKnown = true;
+}
+function isOpen(type) { return !windowKnown || openTypes.indexOf(type) !== -1; }
+
+function paintSteps() {
+  var bar = document.getElementById('stepBar');
+  if (!bar) return;
+  var h = '';
+  TYPES.forEach(function (t) {
+    var open = isOpen(t);
+    var cls = 'step-btn' + (t === currentAssessment ? ' active' : '') + (open ? '' : ' locked') + (t === adminActiveType ? ' is-current' : '');
+    var title = !windowKnown ? 'Loading…'
+      : open ? (t === adminActiveType ? t + ' is the current period' : t + ' is open')
+      : 'Locked. Opens when the admin selects ' + t + '. You can look at marks but not change them.';
+    h += '<button type="button" class="' + cls + '" data-type="' + t + '" onclick="setAssessment(\'' + t + '\')" ' +
+         (open ? '' : 'aria-label="' + t + ', locked" ') + (windowKnown ? '' : 'disabled ') +
+         'title="' + esc(title) + '">' + (open ? ICONS[t] : ICONS.lock) + '<span>' + t + '</span></button>';
+  });
+  bar.innerHTML = h;
+
+  var note = document.getElementById('windowNote');
+  if (!note) return;
+  if (!windowKnown) { note.textContent = ''; return; }
+  var locked = TYPES.filter(function (t) { return !isOpen(t); });
+  if (isAdmin) {
+    note.textContent = 'You are an admin, so all three periods are open to you. Teachers can enter up to ' + adminActiveType + '.';
+  } else if (!locked.length) {
+    note.textContent = 'Monthly, Midterm and Endterm are all open for marks.';
+  } else {
+    note.textContent = 'Open for marks: ' + openTypes.join(' + ') + '. ' + locked.join(' and ') +
+      (locked.length > 1 ? ' open' : ' opens') + ' when the admin selects ' + (locked.length > 1 ? 'them' : 'it') + '.';
+  }
+}
+
+function isPhone() { return window.matchMedia && window.matchMedia('(max-width:767px)').matches; }
+function isOnline() { return navigator.onLine !== false; }
+function ctxKey(term, c, s, t) { return PREFIX + [term, c, s, t].join('|'); }
+
+function readDraft(key) {
+  if (!LS) return null;
+  try { var r = LS.getItem(key); return r ? JSON.parse(r) : null; } catch (e) { return null; }
+}
+function writeDraft() {
+  if (!LS || !ctx || ctx.readOnly) return;   // a locked (view-only) table never touches saved drafts
+  try {
+    var n = Object.keys(ctx.changes).length;
+    if (!n && !ctx.queued) { LS.removeItem(ctx.key); return; }
+    LS.setItem(ctx.key, JSON.stringify({
+      term: ctx.term, cls: ctx.cls, subj: ctx.subj, type: ctx.type,
+      changes: ctx.changes, queued: !!ctx.queued, ts: Date.now()
+    }));
+  } catch (e) {}
+}
+function queuedDrafts() {
+  var out = [];
+  if (!LS) return out;
+  try {
+    for (var i = 0; i < LS.length; i++) {
+      var k = LS.key(i);
+      if (k && k.indexOf(PREFIX) === 0) {
+        var d = readDraft(k);
+        if (d && d.queued) out.push({ key: k, draft: d });
+      }
+    }
+  } catch (e) {}
+  return out;
+}
+function sendable(changes) {
+  return Object.keys(changes).filter(function (a) { return changes[a] !== ''; })
+    .map(function (a) { return { admissionNo: a, score: changes[a] }; });
+}
+
+// ── INIT ─────────────────────────────────────────────────────
+google.script.run.withSuccessHandler(function(t){ currentTerm = t; }).getCurrentTerm();
+
+// Load the period the admin selected. It decides which of the three tabs are open.
+function loadWindow(first) {
+  function got(current, open) {
+    var wasOpen = isOpen(currentAssessment);
+    applyWindow(current, open);
+    if (first) {
+      currentAssessment = current;         // open on the newest period the admin has opened
+      setAssessment(current);
+      flushQueued(false);
+    } else {
+      paintSteps();
+      // Only redraw the table if the tab on screen was locked or unlocked
+      if (wasOpen !== isOpen(currentAssessment) && currentClass && currentSubject) loadGradeData();
+      updateBanner();
+    }
+  }
+  function failed(e) {
+    if (first) { applyWindow('Monthly'); setAssessment('Monthly'); }
+    showToast((e && e.message) || 'Could not read the current assessment period', 'error');
+  }
+  google.script.run
+    .withSuccessHandler(function (w) {
+      isAdmin = !!w.isAdmin;               // the server knows who is an admin
+      got(w.current, w.open);
+    })
+    .withFailureHandler(function () {
+      // older gradebook without getAssessmentWindow(): fall back to the plain setting
+      google.script.run.withSuccessHandler(function (t) { got(t); }).withFailureHandler(failed).getCurrentAssessmentType();
+    })
+    .getAssessmentWindow();
+}
+paintSteps();
+loadWindow(true);
+
+google.script.run
+  .withSuccessHandler(function(data) {
+    var selClass   = document.getElementById('selClass');
+    var selSubject = document.getElementById('selSubject');
+
+    if (data.isAdmin) {
+      // Admin: bulk access to all Numeric classes and Academic subjects
+      (data.classes || []).forEach(function(c) { selClass.add(new Option(c, c)); });
+      (data.subjects || []).forEach(function(s) { selSubject.add(new Option(s, s)); });
+      selSubject.disabled = false;
+
+    } else if (data.assignments && data.assignments.length) {
+      // Everyone else: exactly their Staff_Subjects assignments.
+      var classSet = {};
+      var subjectByClass = {};
+
+      data.assignments.forEach(function(a) {
+        classSet[a.className] = true;
+        if (!subjectByClass[a.className]) subjectByClass[a.className] = [];
+        subjectByClass[a.className].push(a.subjectName);
+      });
+
+      Object.keys(classSet).sort().forEach(function(c) { selClass.add(new Option(c, c)); });
+      selClass.dataset.subjectsByClass = JSON.stringify(subjectByClass);
+    }
+  })
+  .withFailureHandler(function(e){ showToast(e.message||'Failed to load','error'); })
+  .getMyAssignments();
+
+function onClassChange() {
+  var selClass   = document.getElementById('selClass');
+  var selSubject = document.getElementById('selSubject');
+  currentClass   = selClass.value;
+
+  if (!currentClass) { selSubject.innerHTML='<option value="">Select subject…</option>'; selSubject.disabled=true; return; }
+
+  // For subject teachers: filter subjects by class
+  var subsByClass = selClass.dataset.subjectsByClass;
+  if (subsByClass) {
+    var map = JSON.parse(subsByClass);
+    var subs = map[currentClass] || [];
+    selSubject.innerHTML = '<option value="">Select subject…</option>';
+    subs.forEach(function(s){ selSubject.add(new Option(s, s)); });
+    selSubject.disabled = false;
+  }
+
+  loadGradeData();
+}
+
+function setAssessment(type) {
+  currentAssessment = type;
+  var lbl = document.getElementById('activeTypeLabel');
+  if (lbl) lbl.textContent = type;
+  paintSteps();
+  if (currentClass && currentSubject) loadGradeData();
+}
+
+function loadGradeData() {
+  currentClass   = document.getElementById('selClass').value;
+  currentSubject = document.getElementById('selSubject').value;
+  ctx = null;   // anything typed so far is already stored in the draft
+
+  if (!currentClass || !currentSubject) {
+    document.getElementById('gradeArea').innerHTML = '<div class="empty-state"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="6" y="4" width="36" height="40" rx="3"/><path d="M14 14h20M14 22h20M14 30h12"/></svg><h3>Select class and subject</h3><p>Both fields are required.</p></div>';
+    return;
+  }
+
+  document.getElementById('gradeArea').innerHTML = '<div class="loading-state"><div class="spinner"></div> Loading ' + esc(currentClass) + ' — ' + esc(currentSubject) + '…</div>';
+
+  google.script.run
+    .withSuccessHandler(renderGradeTable)
+    .withFailureHandler(function(e){
+      document.getElementById('gradeArea').innerHTML = '<div class="result-box error" style="display:block">' +
+        esc(isOnline() ? (e.message || 'Failed to load grades') : 'No signal. Connect to the internet to load this class.') + '</div>';
+    })
+    .getNumericEntryData(currentClass, currentSubject, currentAssessment);
+}
+
+function renderGradeTable(data) {
+  // Ignore an answer that belongs to an earlier selection
+  if (data.className !== currentClass || data.subjectName !== currentSubject || data.assessmentType !== currentAssessment) return;
+
+  if (!data.students || !data.students.length) {
+    document.getElementById('gradeArea').innerHTML = '<div class="empty-state"><h3>No students in this class</h3><p>Students may not be enrolled yet.</p></div>';
+    return;
+  }
+
+  // What the gradebook holds right now, and any marks kept on this phone
+  var base = {};
+  data.students.forEach(function (s) {
+    base[s.admissionNo] = (s.score !== '' && s.score !== null && s.score !== undefined) ? String(s.score) : '';
+  });
+  var ro = !isOpen(currentAssessment);          // this period is still locked: look, but no changes
+  ctx = {
+    key: ctxKey(data.term || currentTerm, currentClass, currentSubject, currentAssessment),
+    term: data.term || currentTerm, cls: currentClass, subj: currentSubject, type: currentAssessment,
+    base: base, changes: {}, queued: false, readOnly: ro
+  };
+  var draft = readDraft(ctx.key);
+  var heldCount = (ro && draft && draft.changes) ? Object.keys(draft.changes).length : 0;
+  restoredCount = 0;
+  if (!ro && draft && draft.changes) {
+    Object.keys(draft.changes).forEach(function (a) {
+      if (base.hasOwnProperty(a) && draft.changes[a] !== base[a]) { ctx.changes[a] = draft.changes[a]; restoredCount++; }
+    });
+    ctx.queued = !!draft.queued && restoredCount > 0;
+  }
+
+  var html = '';
+  if (ro) {
+    html += '<div class="lock-note" role="status">' + lockIcon(16) + '<div><strong>' + esc(currentAssessment) + ' is locked.</strong> ' +
+      'It opens when the admin selects ' + esc(currentAssessment) + '. You can look at the marks here, but not change them.' +
+      (heldCount ? '<br>' + heldCount + ' ' + esc(currentAssessment) + (heldCount === 1 ? ' mark' : ' marks') + ' you typed ' + (heldCount === 1 ? 'is' : 'are') + ' kept on this phone and will send once it opens.' +
+        '<br><button type="button" class="btn btn-outline btn-sm" id="discardHeldBtn" onclick="discardHeld()">Discard these unsent marks</button>' : '') +
+      '</div></div>';
+  }
+  html += '<div class="tbl-tools"><span>' + data.students.length + ' students</span>' +
+    (ro ? '' : '<button class="btn btn-ghost btn-sm" id="discardBtn" onclick="discardChanges()">Discard unsaved</button>') + '</div>' +
+    '<div class="table-wrap grade-table-wrap"><table class="grade-table"><thead><tr>' +
+    '<th class="col-n">#</th><th>Student</th>' +
+    '<th>Score<br><span style="font-weight:400;font-size:0.68rem;color:var(--ink-faint)">0 – 100</span></th>' +
+    '<th>Grade</th>' +
+    '</tr></thead><tbody>';
+
+  data.students.forEach(function(s, i) {
+    var col = avatarColor(s.firstName + s.lastName);
+    var val = ctx.changes.hasOwnProperty(s.admissionNo) ? ctx.changes[s.admissionNo] : base[s.admissionNo];
+    var g = scoreToGrade(val);
+    var full = esc(s.firstName) + ' ' + esc(s.lastName);
+    html += '<tr>' +
+      '<td class="col-n">' + (i + 1) + '</td>' +
+      '<td class="primary col-name"><div class="student-cell">' +
+        '<div class="avatar av-' + col + '">' + initials(s.firstName, s.lastName) + '</div>' +
+        '<div>' + full + '</div>' +
+      '</div></td>' +
+      '<td>' +
+        '<input type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="next" autocomplete="off" autocorrect="off" ' +
+          'class="score-input" maxlength="3" ' + (ro ? 'disabled ' : '') +
+          'value="' + esc(val) + '" data-prev="' + esc(val) + '" ' +
+          'data-adm="' + esc(s.admissionNo) + '" ' +
+          'aria-label="Mark for ' + full + ', 0 to 100" ' +
+          'onfocus="var t=this;setTimeout(function(){t.select()},0)" ' +
+          'oninput="onScoreInput(this)" onblur="onScoreBlur(this)" ' +
+          'onkeydown="handleScoreKey(event,this)" ' +
+          'placeholder="–">' +
+      '</td>' +
+      '<td><div class="grade-preview ' + g.cls + '">' + g.grade + '</div></td>' +
+    '</tr>';
+  });
+
+  html += '</tbody></table></div>';
+
+  // Save bar (not shown while the period is locked)
+  if (!ro) {
+    html += '<div class="save-bar">' +
+      '<div class="sb-info">' +
+        '<div class="sb-title">' + esc(currentClass) + ' — ' + esc(currentSubject) + '</div>' +
+        '<div class="sb-sub" id="saveInfo"></div>' +
+        '<div class="sb-state" id="saveState"></div>' +
+      '</div>' +
+      '<button class="btn btn-primary" id="saveGradesBtn" onclick="saveGrades()"></button>' +
+    '</div>' +
+    '<div class="result-box" id="saveResult"></div>';
+  }
+
+  document.getElementById('gradeArea').innerHTML = html;
+
+  // Apply colour to pre-filled scores
+  document.querySelectorAll('.score-input').forEach(function(inp) {
+    if (inp.value !== '') updateScoreInput(inp);
+  });
+
+  if (restoredCount && !ctx.queued) showToast(restoredCount + ' unsaved marks restored from this phone', 'info');
+  updateStatus();
+}
+
+// Throw away marks that were typed for a period that is still locked
+var discardHeldTimer = null;
+function discardHeld() {
+  var btn = document.getElementById('discardHeldBtn');
+  if (!ctx || !btn) return;
+  if (btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1'; btn.textContent = 'Tap again to discard';
+    clearTimeout(discardHeldTimer);
+    discardHeldTimer = setTimeout(function () { btn.dataset.armed = ''; btn.textContent = 'Discard these unsent marks'; }, 3000);
+    return;
+  }
+  try { if (LS) LS.removeItem(ctx.key); } catch (e) {}
+  showToast('Unsent marks discarded', 'info');
+  loadGradeData();
+  updateBanner();
+}
+
+// ── Typing ───────────────────────────────────────────────────
+function onScoreInput(input) {
+  var raw = input.value;
+  var d = raw.replace(/\D/g, '').slice(0, 3);
+  if (d.length > 1) d = String(parseInt(d, 10));           // 007 -> 7
+  if (d !== '' && parseInt(d, 10) > 100) {                  // marks are 0 to 100
+    input.value = input.dataset.prev || '';
+    input.classList.remove('bad'); void input.offsetWidth; input.classList.add('bad');
+    setTimeout(function () { input.classList.remove('bad'); }, 600);
+    return;
+  }
+  if (d !== raw) input.value = d;
+  input.dataset.prev = d;
+  updateScoreInput(input);
+
+  if (ctx) {
+    var adm = input.dataset.adm;
+    if (d === (ctx.base[adm] || '')) delete ctx.changes[adm]; else ctx.changes[adm] = d;
+    ctx.queued = false;         // new typing means the older "send later" flag no longer covers everything
+    writeDraft();
+    updateStatus();
+  }
+
+  // On a phone, a mark from 11 to 99 (or 0) cannot take another digit, so move on
+  if (isPhone() && d !== '' && (d === '0' || parseInt(d, 10) >= 11)) {
+    var inputs = Array.from(document.querySelectorAll('.score-input'));
+    var idx = inputs.indexOf(input);
+    if (idx >= 0 && idx < inputs.length - 1) inputs[idx + 1].focus(); else input.blur();
+  }
+}
+
+// A blank cannot remove a mark that is already saved, so put the saved mark back
+function onScoreBlur(input) {
+  if (!ctx || input.value !== '') return;
+  var b = ctx.base[input.dataset.adm] || '';
+  if (b === '') return;
+  input.value = b; input.dataset.prev = b; updateScoreInput(input);
+  delete ctx.changes[input.dataset.adm]; writeDraft(); updateStatus();
+  showToast('A blank does not delete a saved mark. Type a new mark to change it.', 'info');
+}
+
+function handleScoreKey(e, input) {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    var inputs = Array.from(document.querySelectorAll('.score-input'));
+    var idx = inputs.indexOf(input);
+    if (idx >= 0 && idx < inputs.length - 1) inputs[idx+1].focus();
+    else { input.blur(); saveGrades(); }
+  }
+}
+
+// ── Discard (undo everything not yet saved) ──────────────────
+var discardTimer = null;
+function discardChanges() {
+  var btn = document.getElementById('discardBtn');
+  if (!ctx || !Object.keys(ctx.changes).length) { showToast('Nothing to discard', 'info'); return; }
+  if (btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1'; btn.textContent = 'Tap again to discard';
+    clearTimeout(discardTimer);
+    discardTimer = setTimeout(function () { btn.dataset.armed = ''; btn.textContent = 'Discard unsaved'; }, 3000);
+    return;
+  }
+  btn.dataset.armed = ''; btn.textContent = 'Discard unsaved';
+  document.querySelectorAll('.score-input').forEach(function (inp) {
+    var b = ctx.base[inp.dataset.adm] || '';
+    inp.value = b; inp.dataset.prev = b;
+    inp.className = 'score-input';
+    updateScoreInput(inp);
+  });
+  ctx.changes = {}; ctx.queued = false; writeDraft(); updateStatus();
+  showToast('Unsaved marks discarded', 'info');
+}
+
+// ── Status line, button and banner ───────────────────────────
+function updateStatus() {
+  updateBanner();
+  if (!ctx || ctx.readOnly) return;
+  var inputs = document.querySelectorAll('.score-input');
+  var filled = 0;
+  inputs.forEach(function (i) { if (i.value !== '') filled++; });
+  var n = Object.keys(ctx.changes).length;
+
+  var info = document.getElementById('saveInfo');
+  if (info) info.textContent = filled + ' of ' + inputs.length + ' entered · ' + ctx.type + ' · ' + (ctx.term || '');
+
+  var st = document.getElementById('saveState');
+  if (st) {
+    var cls = 'ok', txt = 'All changes saved';
+    if (n) {
+      var keep = LS ? ' · kept on this phone' : '';
+      if (!isOnline()) { cls = 'off'; txt = 'Offline · ' + n + ' unsent' + keep; }
+      else if (ctx.queued) { cls = 'warn'; txt = 'Waiting to send · ' + n + ' marks'; }
+      else { cls = 'warn'; txt = n + (n === 1 ? ' change' : ' changes') + ' not saved yet' + keep; }
+    }
+    st.className = 'sb-state ' + cls; st.textContent = txt;
+  }
+  setSaveBtn();
+}
+
+function setSaveBtn() {
+  var btn = document.getElementById('saveGradesBtn');
+  if (!btn || !ctx) return;
+  var n = Object.keys(ctx.changes).length;
+  if (saving) return;
+  btn.disabled = !n;
+  var label = !isOnline() ? 'Save on phone' : (n ? 'Save ' + n : 'Save grades');
+  btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 7l4 4 6-7"/></svg> ' + label;
+  var dc = document.getElementById('discardBtn'); if (dc) dc.disabled = !n;
+}
+
+function updateBanner() {
+  var el = document.getElementById('syncBanner'), tx = document.getElementById('syncText'), bt = document.getElementById('syncBtn');
+  if (!el) return;
+  var q = queuedDrafts(), total = 0, ready = [], readyN = 0, heldN = 0, heldTypes = [];
+  q.forEach(function (x) {
+    var n = sendable(x.draft.changes).length;
+    total += n;
+    if (windowKnown && !isOpen(x.draft.type)) {           // that period is locked: keep, do not send
+      // (the table on screen already says so in its own notice, so do not repeat it up here)
+      if (!(ctx && ctx.readOnly && ctx.key === x.key)) {
+        heldN += n; if (heldTypes.indexOf(x.draft.type) === -1) heldTypes.push(x.draft.type);
+      }
+    } else { readyN += n; ready.push(x); }
+  });
+  var msg = '', cls = 'info', btn = false;
+  if (!isOnline()) {
+    cls = 'warn';
+    msg = 'You are offline. Marks you type are kept on this phone' + (total ? ' (' + total + ' waiting to send)' : '') + ' and send when you are back online.';
+    if (!LS) msg = 'You are offline and this browser cannot keep drafts. Do not close this page until you are online and have saved.';
+  } else {
+    if (readyN) {
+      msg = readyN + ' marks are waiting to send' + (ready.length === 1 ? ' for ' + ready[0].draft.cls + ' — ' + ready[0].draft.subj : ' across ' + ready.length + ' classes') + '.';
+      btn = true;
+    }
+    if (heldN) {
+      cls = 'warn';
+      msg += (msg ? ' ' : '') + heldN + ' ' + heldTypes.join('/') + (heldN === 1 ? ' mark is' : ' marks are') + ' kept on this phone until the admin opens ' + (heldTypes.length > 1 ? 'those periods' : heldTypes[0]) + '.';
+    }
+  }
+  el.className = 'sync-banner ' + cls + (msg ? ' show' : '');
+  tx.textContent = msg; bt.style.display = btn ? '' : 'none';
+}
+
+// ── Saving ───────────────────────────────────────────────────
+function applySaved(key, sent) {
+  // sent: { adm: valueString } that reached the gradebook
+  if (ctx && ctx.key === key) {
+    Object.keys(sent).forEach(function (a) {
+      ctx.base[a] = sent[a];
+      if (ctx.changes[a] === sent[a]) delete ctx.changes[a];
+    });
+    // A blank cannot remove a saved mark, so put back what the gradebook holds
+    var reverted = 0;
+    document.querySelectorAll('.score-input').forEach(function (inp) {
+      var a = inp.dataset.adm;
+      if (ctx.changes.hasOwnProperty(a) && ctx.changes[a] === '' && (ctx.base[a] || '') !== '') {
+        inp.value = ctx.base[a]; inp.dataset.prev = ctx.base[a]; updateScoreInput(inp); delete ctx.changes[a]; reverted++;
+      }
+    });
+    if (reverted) showToast('A blank does not delete a saved mark. Type the new mark to change it.', 'info');
+    ctx.queued = Object.keys(ctx.changes).length ? ctx.queued : false;
+    writeDraft();
+    updateStatus();
+  } else if (LS) {
+    var d = readDraft(key);
+    if (d) {
+      Object.keys(sent).forEach(function (a) { if (d.changes[a] === sent[a]) delete d.changes[a]; });
+      try { if (Object.keys(d.changes).length) { d.queued = false; LS.setItem(key, JSON.stringify(d)); } else LS.removeItem(key); } catch (e) {}
+    }
+    updateBanner();
+  }
+}
+
+function saveGrades() {
+  if (!ctx || saving || ctx.readOnly) return;
+  var btn = document.getElementById('saveGradesBtn');
+  var res = document.getElementById('saveResult');
+  var n = Object.keys(ctx.changes).length;
+  if (!n) { showToast('Nothing new to save', 'info'); return; }
+
+  var scores = sendable(ctx.changes);
+  var sent = {};
+  scores.forEach(function (s) { sent[s.admissionNo] = s.score; });
+
+  if (!scores.length) {            // only blanks: nothing the gradebook can store
+    applySaved(ctx.key, {});
+    return;
+  }
+
+  if (!isOnline()) {               // no signal: keep on the phone and send later
+    ctx.queued = true; writeDraft(); updateStatus();
+    showToast(LS ? 'No signal. Marks are kept on this phone and will send when you are online.' : 'No signal and this browser cannot keep drafts. Stay on this page.', 'info');
+    return;
+  }
+
+  var key = ctx.key, cls = ctx.cls, subj = ctx.subj, type = ctx.type;
+  saving = true;
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner" style="width:14px;height:14px;border-width:2px;border-color:rgba(255,255,255,0.3);border-top-color:#fff"></div> Saving…';
+  res.className = 'result-box';
+
+  google.script.run
+    .withSuccessHandler(function(r) {
+      saving = false;
+      showToast(r.saved + ' grades saved', 'success');
+      res.className = 'result-box';
+      applySaved(key, sent);
+    })
+    .withFailureHandler(function(e) {
+      saving = false;
+      var m = (e && e.message) ? e.message : 'Could not reach the gradebook.';
+      var locked = m.indexOf('[LOCKED]') !== -1;
+      if (ctx && ctx.key === key) { ctx.queued = true; writeDraft(); }
+      if (locked) {
+        // The admin has not opened this period (or closed it again). Keep the marks and redraw as view-only.
+        m = m.replace(/^[\s\S]*\[LOCKED\]\s*/, '');
+        showToast(m + (LS ? ' Your marks are kept on this phone.' : ''), 'error');
+        loadWindow(false);
+        return;
+      }
+      res.className = 'result-box error'; res.style.display = 'block';
+      res.textContent = m + (LS ? ' Your marks are kept on this phone. Tap Save to try again.' : ' Tap Save to try again.');
+      updateStatus();
+    })
+    .saveNumericScoresSafe(cls, subj, type, scores);
+}
+
+// Send every draft that was saved while offline (or that failed to send)
+function flushQueued(manual) {
+  if (flushing || saving) return;
+  if (!isOnline()) { if (manual) showToast('Still offline', 'info'); return; }
+  if (!windowKnown) return;              // wait until we know which periods are open
+  var list = queuedDrafts();
+  if (ctx && ctx.queued && Object.keys(ctx.changes).length && !list.some(function (x) { return x.key === ctx.key; })) {
+    list.push({ key: ctx.key, draft: { cls: ctx.cls, subj: ctx.subj, type: ctx.type, changes: ctx.changes } });
+  }
+  // Marks for a period that is still locked stay on the phone and are not sent
+  list = list.filter(function (x) { return isOpen(x.draft.type); });
+  if (!list.length) { if (manual) showToast('Nothing can be sent yet. Those periods are still locked.', 'info'); return; }
+  flushing = true;
+  (function next() {
+    var item = list.shift();
+    if (!item) { flushing = false; updateStatus(); return; }
+    var changes = (ctx && ctx.key === item.key) ? ctx.changes : item.draft.changes;
+    var scores = sendable(changes), sent = {};
+    scores.forEach(function (s) { sent[s.admissionNo] = s.score; });
+    if (!scores.length) { applySaved(item.key, {}); next(); return; }
+    google.script.run
+      .withSuccessHandler(function (r) {
+        applySaved(item.key, sent);
+        showToast(r.saved + ' marks sent · ' + item.draft.cls + ' — ' + item.draft.subj, 'success');
+        next();
+      })
+      .withFailureHandler(function (e) {
+        var m = (e && e.message) || '';
+        if (m.indexOf('[LOCKED]') !== -1) {
+          // This period was closed since the page loaded. Keep the marks, carry on with the others.
+          showToast(item.draft.type + ' is locked. Its marks are kept on this phone. ' + item.draft.cls + ' — ' + item.draft.subj, 'info');
+          loadWindow(false);
+          next();
+          return;
+        }
+        flushing = false;
+        showToast(m || 'Could not send marks. They are still on this phone.', 'error');
+        updateStatus();
+      })
+      .saveNumericScoresSafe(item.draft.cls, item.draft.subj, item.draft.type, scores);
+  })();
+}
+
+window.addEventListener('online',  function () { updateStatus(); setTimeout(function () { flushQueued(false); }, 800); });
+window.addEventListener('offline', function () { updateStatus(); });
+window.addEventListener('beforeunload', function (e) {
+  if (!LS && ctx && Object.keys(ctx.changes).length) { e.preventDefault(); e.returnValue = ''; }
+});
+updateBanner();
+setTimeout(function () { flushQueued(false); }, 1500);
+
+function esc(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+</script>
+</body>
+</html>
