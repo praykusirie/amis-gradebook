@@ -4,7 +4,6 @@ Google Apps Script web app for Arusha Meru International School.
 
 - `src/` — files synced to the Apps Script project (`.gs` and `.html`).
 - `tools/` — one-time scripts (not pushed): fill Year 6A parent emails, copy teacher folders.
-- `data/` — audit outputs and row exports.
 
 ## Workflow
 1. Copy `.clasp.json.example` to `.clasp.json` and set your Script ID (Project Settings in Apps Script).
