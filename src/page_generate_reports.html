@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Generate Reports — AMIS Gradebook</title>
+  <?!= include('styles'); ?>
+  <style>
+    .comment-row { display:flex; align-items:flex-start; gap:12px; padding:10px 0; border-bottom:1px solid var(--rule); }
+    .comment-row:last-child { border-bottom:none; }
+    .comment-student { min-width:180px; display:flex; align-items:center; gap:8px; }
+    .comment-input { flex:1; min-height:50px; resize:vertical; font-size:0.84rem; }
+    /* ── EXISTING REPORTS WARNING BANNER ────────────────────── */
+    .existing-warn {
+      display:flex; gap:10px; align-items:flex-start;
+      padding:14px 16px;
+      border:1px solid var(--amber);
+      border-left:3px solid var(--amber);
+      border-radius:var(--r-md);
+      background:var(--amber-bg);
+      margin-bottom:16px;
+    }
+    .existing-warn-icon { flex-shrink:0; margin-top:1px; }
+    .existing-warn-text { font-size:0.84rem; color:var(--ink-secondary); }
+    .existing-warn-text strong { color:var(--ink); }
+    .existing-warn-actions { display:flex; gap:8px; margin-top:10px; }
+    /* ── FULL-SCREEN OVERLAY MODAL ──────────────────────────── */
+    .gen-overlay {
+      position:fixed; inset:0; z-index:9999;
+      display:flex; align-items:center; justify-content:center;
+      background:rgba(26,26,26,0.45);
+      backdrop-filter:blur(8px);
+      -webkit-backdrop-filter:blur(8px);
+      opacity:0; visibility:hidden;
+      transition:opacity 0.35s ease, visibility 0.35s ease;
+    }
+    .gen-overlay.active { opacity:1; visibility:visible; }
+    .gen-modal {
+      background:var(--bg);
+      border-radius:20px;
+      padding:40px 44px 36px;
+      width:380px; max-width:92vw;
+      box-shadow:0 24px 80px rgba(0,0,0,0.18), 0 4px 16px rgba(0,0,0,0.08);
+      text-align:center;
+      transform:scale(0.92) translateY(12px);
+      transition:transform 0.35s cubic-bezier(0.34,1.56,0.64,1);
+    }
+    .gen-overlay.active .gen-modal {
+      transform:scale(1) translateY(0);
+    }
+    /* Circular progress ring */
+    .ring-wrap {
+      position:relative;
+      width:130px; height:130px;
+      margin:0 auto 20px;
+    }
+    .ring-svg {
+      width:130px; height:130px;
+      transform:rotate(-90deg);
+    }
+    .ring-track {
+      fill:none;
+      stroke:var(--rule);
+      stroke-width:7;
+    }
+    .ring-fill {
+      fill:none;
+      stroke:var(--brand);
+      stroke-width:7;
+      stroke-linecap:round;
+      stroke-dasharray:376.99;  /* 2*pi*60 */
+      stroke-dashoffset:376.99;
+      transition:stroke-dashoffset 0.6s cubic-bezier(0.4,0,0.2,1);
+    }
+    .ring-fill.done { stroke:var(--green); }
+    .ring-pct {
+      position:absolute; inset:0;
+      display:flex; flex-direction:column;
+      align-items:center; justify-content:center;
+    }
+    .ring-pct-num {
+      font-size:2rem;
+      font-weight:700;
+      color:var(--ink);
+      line-height:1;
+      font-variant-numeric:tabular-nums;
+    }
+    .ring-pct-label {
+      font-size:0.72rem;
+      color:var(--ink-muted);
+      margin-top:2px;
+      text-transform:uppercase;
+      letter-spacing:0.06em;
+    }
+    /* Pulse dot for "processing" state */
+    .pulse-dot {
+      display:inline-block;
+      width:8px; height:8px;
+      border-radius:50%;
+      background:var(--brand);
+      margin-right:6px;
+      vertical-align:middle;
+      animation:pulse-glow 1.4s ease-in-out infinite;
+    }
+    @keyframes pulse-glow {
+      0%,100% { opacity:0.4; transform:scale(0.85); }
+      50% { opacity:1; transform:scale(1.15); }
+    }
+    .gen-modal-title {
+      font-size:0.92rem;
+      font-weight:700;
+      color:var(--ink);
+      margin-bottom:4px;
+    }
+    .gen-modal-sub {
+      font-size:0.82rem;
+      color:var(--ink-muted);
+      margin-bottom:18px;
+    }
+    .gen-modal-status {
+      font-size:0.82rem;
+      color:var(--ink-secondary);
+      margin-bottom:14px;
+      min-height:20px;
+    }
+    /* Thin bar at the bottom of the modal */
+    .gen-modal-bar {
+      height:5px;
+      border-radius:5px;
+      background:var(--rule);
+      overflow:hidden;
+      margin-bottom:14px;
+    }
+    .gen-modal-bar-fill {
+      height:100%;
+      border-radius:5px;
+      background:linear-gradient(90deg, var(--brand), #E05C54);
+      width:0%;
+      transition:width 0.5s ease;
+    }
+    .gen-modal-bar-fill.done {
+      background:var(--green);
+    }
+    .gen-modal-time {
+      font-size:0.74rem;
+      color:var(--ink-faint);
+    }
+    /* Success state inside modal */
+    .gen-modal-done-icon {
+      width:60px; height:60px;
+      border-radius:50%;
+      background:var(--green-bg);
+      display:flex; align-items:center; justify-content:center;
+      margin:0 auto 16px;
+      animation:pop-in 0.4s cubic-bezier(0.34,1.56,0.64,1);
+    }
+    @keyframes pop-in {
+      0% { transform:scale(0); opacity:0; }
+      100% { transform:scale(1); opacity:1; }
+    }
+    .gen-modal-done-btn {
+      display:inline-flex; align-items:center; gap:6px;
+      margin-top:12px;
+      padding:10px 24px;
+      border-radius:var(--r-full);
+      background:var(--green);
+      color:#fff;
+      font-size:0.84rem;
+      font-weight:600;
+      border:none;
+      cursor:pointer;
+      transition:background var(--t);
+    }
+    .gen-modal-done-btn:hover { background:#0C8A4D; }
+    /* Error state */
+    .gen-modal-err-icon {
+      width:60px; height:60px;
+      border-radius:50%;
+      background:var(--red-bg);
+      display:flex; align-items:center; justify-content:center;
+      margin:0 auto 16px;
+      animation:pop-in 0.4s cubic-bezier(0.34,1.56,0.64,1);
+    }
+    .gen-modal-err-btn {
+      display:inline-flex; align-items:center; gap:6px;
+      margin-top:12px;
+      padding:10px 24px;
+      border-radius:var(--r-full);
+      background:var(--brand);
+      color:#fff;
+      font-size:0.84rem;
+      font-weight:600;
+      border:none;
+      cursor:pointer;
+      transition:background var(--t);
+    }
+    .gen-modal-err-btn:hover { background:var(--brand-dark); }
+    /* Button disabled after successful generation */
+    .btn-done {
+      background:var(--green) !important;
+      opacity:0.85;
+      cursor:default !important;
+    }
+    @media(max-width:480px) {
+      .gen-modal { padding:28px 20px 24px; }
+      .ring-wrap { width:100px; height:100px; }
+      .ring-svg { width:100px; height:100px; }
+      .ring-pct-num { font-size:1.5rem; }
+    }
+    /* ── READINESS / REMARKS ─────────────────────────────────── */
+    .ready-box { border:1px solid var(--line, #ddd); border-left:3px solid var(--amber); border-radius:var(--r-md); background:var(--amber-bg); padding:14px 16px; margin-bottom:16px; font-size:0.84rem; color:var(--ink-secondary); }
+    .ready-box.ok { border-left-color:var(--green); background:var(--green-bg); }
+    .ready-box strong { color:var(--ink); }
+    .ready-head { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; flex-wrap:wrap; }
+    .miss-list { margin-top:10px; max-height:340px; overflow:auto; border-top:1px solid rgba(127,127,127,0.25); }
+    .miss-student { padding:10px 0; border-bottom:1px solid rgba(127,127,127,0.2); font-size:0.8rem; }
+    .miss-student:last-child { border-bottom:none; }
+    .miss-name { font-weight:600; color:var(--ink); margin-bottom:4px; }
+    .miss-line { margin:3px 0; color:var(--ink-secondary); }
+    .miss-tag { display:inline-block; padding:1px 8px; border-radius:10px; font-size:0.72rem; font-weight:600; background:rgba(127,127,127,0.18); margin-right:6px; }
+    .miss-abs-btn { margin-left:6px; font-size:0.74rem; padding:2px 8px; border-radius:6px; border:1px solid currentColor; background:transparent; color:var(--brand, #c5221f); cursor:pointer; }
+    .rem-count { font-size:0.72rem; color:var(--ink-muted); margin-top:4px; text-align:right; }
+    .rem-count.bad { color:var(--red); }
+    .rem-count.ok { color:var(--green); }
+    .comment-main { flex:1; min-width:0; }
+    .action-bar { margin-top:20px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+    .gen-note { font-size:0.8rem; color:var(--ink-muted); flex-basis:100%; }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <?!= includeWithData('shell', shellData); ?>
+  <div class="page-header">
+    <h1>Generate Report Cards</h1>
+    <p>Creates a PDF for every active student in your class and places them in the admin review queue. Nothing is emailed to parents from this page.</p>
+  </div>
+  <!-- INFO BANNER -->
+  <div class="card" style="margin-bottom:20px;border-left:3px solid var(--blue);background:var(--blue-bg)">
+    <div style="display:flex;gap:10px;align-items:flex-start">
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="var(--blue)" stroke-width="1.8" stroke-linecap="round" style="flex-shrink:0;margin-top:1px"><circle cx="9" cy="9" r="7.5"/><path d="M9 8v4M9 6.5v.5"/></svg>
+      <div style="font-size:0.84rem;color:var(--ink-secondary)">
+        <strong>How it works:</strong> You generate &rarr; Admin reviews the PDFs &rarr; Admin approves &rarr; Admin sends to parents. Each step is separate and deliberate. No email goes out without admin approval.
+      </div>
+    </div>
+  </div>
+  <div style="margin-bottom:20px">
+    <label>Class</label>
+    <select id="selClass" onchange="onClassSelected()" style="max-width:300px">
+      <option value="">Select class&hellip;</option>
+    </select>
+  </div>
+  <!-- EXISTING REPORTS WARNING (hidden by default) -->
+  <div id="existingWarn" style="display:none"></div>
+  <div id="commentsArea"></div>
+  <!-- ── FULL-SCREEN OVERLAY MODAL ──────────────────────── -->
+  <div class="gen-overlay" id="genOverlay">
+    <div class="gen-modal" id="genModal">
+      <!-- PROGRESS STATE (shown while generating) -->
+      <div id="genProgressState">
+        <div class="ring-wrap">
+          <svg class="ring-svg" viewBox="0 0 130 130">
+            <circle class="ring-track" cx="65" cy="65" r="60"/>
+            <circle class="ring-fill" id="ringFill" cx="65" cy="65" r="60"/>
+          </svg>
+          <div class="ring-pct">
+            <div class="ring-pct-num" id="ringPctNum">0%</div>
+            <div class="ring-pct-label">complete</div>
+          </div>
+        </div>
+        <div class="gen-modal-title" id="genModalTitle">Generating Report Cards</div>
+        <div class="gen-modal-sub" id="genModalSub">0 of 0 students</div>
+        <div class="gen-modal-status"><span class="pulse-dot"></span> <span id="genModalStatus">Preparing data&hellip;</span></div>
+        <div class="gen-modal-bar"><div class="gen-modal-bar-fill" id="genBarFill"></div></div>
+        <div class="gen-modal-time" id="genModalTime">Estimating time&hellip;</div>
+      </div>
+      <!-- SUCCESS STATE (shown when complete) -->
+      <div id="genSuccessState" style="display:none">
+        <div class="gen-modal-done-icon">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="var(--green)" stroke-width="2.5" stroke-linecap="round"><path d="M7 14.5l5.5 5.5L21 9"/></svg>
+        </div>
+        <div class="gen-modal-title">All Done!</div>
+        <div class="gen-modal-sub" id="genSuccessText">30 report cards generated</div>
+        <div style="font-size:0.78rem;color:var(--ink-muted);margin-bottom:4px">PDFs are now in the admin review queue.</div>
+        <button class="gen-modal-done-btn" onclick="closeOverlay()">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 7l4 4 6-7"/></svg>
+          Close
+        </button>
+      </div>
+      <!-- ERROR STATE (shown on failure) -->
+      <div id="genErrorState" style="display:none">
+        <div class="gen-modal-err-icon">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="var(--red)" stroke-width="2.5" stroke-linecap="round"><path d="M9 9l10 10M19 9l-10 10"/></svg>
+        </div>
+        <div class="gen-modal-title">Generation Error</div>
+        <div class="gen-modal-sub" id="genErrorText" style="color:var(--red)">Something went wrong.</div>
+        <div id="genErrorDetail" style="font-size:0.78rem;color:var(--ink-muted);margin-bottom:4px"></div>
+        <button class="gen-modal-err-btn" onclick="closeOverlay()">Close</button>
+      </div>
+    </div>
+  </div>
+  <?!= include('shell_close'); ?>
+</div>
+<script>
+// ─── INIT ──────────────────────────────────────────────
+var classesData = <?!= JSON.stringify(classes) ?>;
+var sel = document.getElementById('selClass');
+classesData.forEach(function(c) { sel.add(new Option(c, c)); });
+if (classesData.length === 1) { sel.value = classesData[0]; onClassSelected(); }
+// ─── CLASS SELECTED ────────────────────────────────────
+// When a class is selected, check for existing reports FIRST,
+// then load students for comments.
+function onClassSelected() {
+  var cls = document.getElementById('selClass').value;
+  var warnDiv = document.getElementById('existingWarn');
+  warnDiv.style.display = 'none';
+  warnDiv.innerHTML = '';
+  generationComplete = false;
+  if (!cls) {
+    document.getElementById('commentsArea').innerHTML = '';
+    return;
+  }
+  // Check for existing reports in parallel with loading students
+  google.script.run
+    .withSuccessHandler(function(result) {
+      if (result && result.count > 0) {
+        showExistingReportsWarning(result, cls);
+      }
+    })
+    .withFailureHandler(function(e) {
+      // Non-blocking — if the check fails, just skip the warning
+      console.log('Report check failed:', e.message);
+    })
+    .checkExistingReportsForClass(cls);
+  loadStudentsForComments();
+}
+// ─── EXISTING REPORTS WARNING ──────────────────────────
+function showExistingReportsWarning(result, cls) {
+  var warnDiv = document.getElementById('existingWarn');
+  var statusBreakdown = [];
+  if (result.pending > 0)  statusBreakdown.push(result.pending + ' pending review');
+  if (result.approved > 0) statusBreakdown.push(result.approved + ' approved');
+  if (result.sent > 0)     statusBreakdown.push(result.sent + ' sent');
+  warnDiv.innerHTML =
+    '<div class="existing-warn">' +
+      '<svg class="existing-warn-icon" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="var(--amber)" stroke-width="1.8" stroke-linecap="round"><path d="M9 2L1.5 15.5h15L9 2z"/><path d="M9 7v4M9 13v.5"/></svg>' +
+      '<div class="existing-warn-text">' +
+        '<strong>' + result.count + ' report card' + (result.count !== 1 ? 's' : '') + ' already exist for ' + esc(cls) + '</strong> (' + result.term + ', ' + result.year + ')<br>' +
+        '<span style="font-size:0.8rem;color:var(--ink-muted)">Status: ' + statusBreakdown.join(', ') + '</span>' +
+        '<div style="margin-top:8px;font-size:0.82rem">Generating again will create <strong>new</strong> PDFs alongside the existing ones. If you want to replace them, delete the old reports from the Review page first.</div>' +
+      '</div>' +
+    '</div>';
+  warnDiv.style.display = 'block';
+}
+// ─── LOAD STUDENTS + SAVED REMARKS ─────────────────────
+var IS_ADMIN_USER = <?!= JSON.stringify(!!(shellData && shellData.staffRecord && shellData.staffRecord.isAdmin)) ?>;
+var REMARK_MIN = 10, REMARK_MAX = 500;
+var curCls = '';
+var curReadiness = null;
+var savedRemarks = {};       // admissionNo -> last saved text
+var GEN_BTN_HTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="2" width="10" height="12" rx="1"/><path d="M6 6h4M6 9h4M6 12h2"/></svg> Generate report cards';
+
+function byId_(id) { return document.getElementById(id); }
+
+function loadStudentsForComments() {
+  var cls = byId_('selClass').value;
+  var area = byId_('commentsArea');
+  if (!cls) { area.innerHTML = ''; return; }
+  area.innerHTML = '<div class="loading-state"><div class="spinner"></div> Loading students&hellip;</div>';
+  google.script.run
+    .withSuccessHandler(function(data) { renderComments(cls, data); })
+    .withFailureHandler(function(e) {
+      area.innerHTML = '<div class="result-box error" style="display:block">' + esc(e.message) + '</div>';
+    })
+    .getRemarksData(cls);
+}
+
+// ─── RENDER REMARKS FORM ───────────────────────────────
+function renderComments(cls, data) {
+  var area = byId_('commentsArea');
+  if (!data) {
+    area.innerHTML = '<div class="result-box error" style="display:block">Failed to load students for ' + esc(cls) + '. The server returned no data — try reloading the page.</div>';
+    return;
+  }
+  var students = data.students || [];
+  if (!students.length) {
+    area.innerHTML = '<div class="empty-state"><h3>No active students in ' + esc(cls) + '</h3></div>';
+    return;
+  }
+  curCls = cls;
+  curReadiness = null;
+  REMARK_MIN = data.minLen || 10;
+  REMARK_MAX = data.maxLen || 500;
+  savedRemarks = {};
+
+  var html = '<div id="readyPanel"><div class="loading-state"><div class="spinner"></div> Checking what is missing&hellip;</div></div>';
+  html += '<div class="section-label">Report remarks</div>';
+  html += '<p style="font-size:0.82rem;color:var(--ink-muted);margin-bottom:12px">Write a personal remark for every student (at least ' + REMARK_MIN + ' characters). Click <strong>Save remarks</strong> to keep them, you can come back and finish later. Report cards can be generated once all marks, ratings and remarks are complete.</p>';
+  html += '<div class="card">';
+  students.forEach(function(s) {
+    savedRemarks[s.admissionNo] = s.remark || '';
+    var col = avatarColor(s.firstName + s.lastName);
+    html += '<div class="comment-row">' +
+      '<div class="comment-student">' +
+        '<div class="avatar av-' + col + '" style="width:28px;height:28px;font-size:0.65rem">' + initials(s.firstName, s.lastName) + '</div>' +
+        '<span style="font-size:0.84rem;font-weight:500">' + esc(s.firstName) + ' ' + esc(s.lastName) + '</span>' +
+      '</div>' +
+      '<div class="comment-main">' +
+        '<textarea class="comment-input" data-adm="' + esc(s.admissionNo) + '" maxlength="' + REMARK_MAX + '" oninput="onRemarkInput(this)" placeholder="Remark (at least ' + REMARK_MIN + ' characters)&hellip;">' + esc(s.remark || '') + '</textarea>' +
+        '<div class="rem-count" data-count="' + esc(s.admissionNo) + '"></div>' +
+      '</div>' +
+    '</div>';
+  });
+  html += '</div>';
+  html += '<div class="action-bar">';
+  html += '<button class="btn btn-outline btn-lg" id="saveBtn" onclick="saveRemarks()">Save remarks</button>';
+  html += '<button class="btn btn-primary btn-lg" onclick="generateReports(\'' + esc(cls) + '\')" id="genBtn" disabled>' + GEN_BTN_HTML + '</button>';
+  html += '<span class="gen-note" id="genNote">Checking&hellip;</span>';
+  html += '</div>';
+  html += '<div style="margin-top:6px;font-size:0.78rem;color:var(--ink-muted)">Processes 8 students at a time to avoid timeouts.</div>';
+  area.innerHTML = html;
+  document.querySelectorAll('.comment-input').forEach(function(ta) { updateCount(ta); });
+  loadReadiness();
+}
+
+function updateCount(ta) {
+  var el = document.querySelector('[data-count="' + ta.dataset.adm + '"]');
+  if (!el) return;
+  var len = ta.value.trim().length;
+  el.textContent = len + ' / ' + REMARK_MAX + (len < REMARK_MIN ? '  (min ' + REMARK_MIN + ')' : '');
+  el.className = 'rem-count ' + (len === 0 ? '' : (len < REMARK_MIN ? 'bad' : 'ok'));
+}
+
+function onRemarkInput(ta) {
+  updateCount(ta);
+  updateGenButton();
+}
+
+function changedRemarks() {
+  var changed = {};
+  document.querySelectorAll('.comment-input').forEach(function(ta) {
+    var v = ta.value.trim();
+    if (v !== (savedRemarks[ta.dataset.adm] || '').trim()) changed[ta.dataset.adm] = v;
+  });
+  return changed;
+}
+
+function isDirty() { return Object.keys(changedRemarks()).length > 0; }
+
+// ─── SAVE REMARKS ──────────────────────────────────────
+function saveRemarks() {
+  var changed = changedRemarks();
+  if (!Object.keys(changed).length) { showToast('No changes to save', 'info'); return; }
+  var btn = byId_('saveBtn');
+  btn.disabled = true;
+  btn.textContent = 'Saving…';
+  google.script.run
+    .withSuccessHandler(function(res) {
+      Object.keys(changed).forEach(function(adm) { savedRemarks[adm] = changed[adm]; });
+      document.querySelectorAll('.comment-input').forEach(function(ta) {
+        if (changed[ta.dataset.adm] !== undefined) { ta.value = changed[ta.dataset.adm]; updateCount(ta); }
+      });
+      btn.disabled = false; btn.textContent = 'Save remarks';
+      showToast('Remarks saved', 'success');
+      onReadiness(res && res.readiness);
+    })
+    .withFailureHandler(function(e) {
+      btn.disabled = false; btn.textContent = 'Save remarks';
+      showToast('Save failed: ' + (e.message || e), 'error');
+    })
+    .saveReportRemarks(curCls, changed);
+}
+
+// ─── READINESS (what is missing) ───────────────────────
+function loadReadiness() {
+  if (!curCls) return;
+  var cls = curCls;
+  google.script.run
+    .withSuccessHandler(function(r) { if (cls === curCls) onReadiness(r); })
+    .withFailureHandler(function(e) {
+      var p = byId_('readyPanel');
+      if (p) p.innerHTML = '<div class="result-box error" style="display:block">Could not check the class: ' + esc(e.message || e) + '</div>';
+    })
+    .getReportReadiness(cls);
+}
+
+function onReadiness(r) {
+  if (!r) { loadReadiness(); return; }
+  curReadiness = r;
+  renderReadiness();
+  updateGenButton();
+}
+
+function renderReadiness() {
+  var p = byId_('readyPanel');
+  if (!p || !curReadiness) return;
+  var r = curReadiness;
+  var html = '<div class="ready-box' + (r.ready ? ' ok' : '') + '">';
+  html += '<div class="ready-head"><div><strong>' + (r.ready ? 'Ready to generate' : 'Not ready to generate yet') + '</strong> &middot; ' + esc(r.className) + ', ' + esc(r.term) + '<br>' + esc(r.summaryText) + '</div>' +
+    '<button class="btn btn-outline btn-sm" onclick="loadReadiness()">Refresh status</button></div>';
+  if (!r.ready) {
+    html += '<div style="margin-top:6px;font-size:0.78rem">Marks, CPA and skill ratings are entered on their own pages. Remarks must be <em>saved</em> to count. A student who skipped an assessment can be marked absent below.</div>';
+  }
+  if (r.students && r.students.length) {
+    html += '<details' + (r.ready ? '' : ' open') + ' style="margin-top:10px"><summary style="cursor:pointer;font-weight:600;font-size:0.82rem">' + (r.ready ? 'Students marked absent' : 'What is missing') + ' (' + r.students.length + ')</summary><div class="miss-list">';
+    r.students.forEach(function(s) {
+      html += '<div class="miss-student"><div class="miss-name">' + esc(s.name) + ' <span style="font-weight:400;color:var(--ink-muted)">' + esc(s.admissionNo) + '</span></div>';
+      if (s.remarkIssue === 'empty') html += '<div class="miss-line"><span class="miss-tag">Remark</span>No saved remark</div>';
+      if (s.remarkIssue === 'short') html += '<div class="miss-line"><span class="miss-tag">Remark</span>Saved remark is shorter than ' + r.minLen + ' characters</div>';
+      Object.keys(s.missingMarks || {}).forEach(function(a) {
+        var subs = s.missingMarks[a];
+        html += '<div class="miss-line"><span class="miss-tag">' + esc(a) + '</span>' + subs.length + ' mark' + (subs.length !== 1 ? 's' : '') + ' missing: ' + esc(subs.join(', ')) +
+          ' <button class="miss-abs-btn" onclick="markAbsent(\'' + esc(s.admissionNo) + '\',\'' + esc(a) + '\',true)">Mark absent for ' + esc(a) + '</button></div>';
+      });
+      if (s.missingRatings && s.missingRatings.length) {
+        html += '<div class="miss-line"><span class="miss-tag">Ratings</span>' + s.missingRatings.length + ' missing: ' + esc(s.missingRatings.join(', ')) + '</div>';
+      }
+      (s.absentFor || []).forEach(function(a) {
+        html += '<div class="miss-line"><span class="miss-tag">Absent</span>' + esc(a) + ' <button class="miss-abs-btn" onclick="markAbsent(\'' + esc(s.admissionNo) + '\',\'' + esc(a) + '\',false)">Undo</button></div>';
+      });
+      html += '</div>';
+    });
+    html += '</div></details>';
+  }
+  html += '</div>';
+  p.innerHTML = html;
+}
+
+function markAbsent(adm, type, flag) {
+  var name = '';
+  if (curReadiness) curReadiness.students.forEach(function(s) { if (s.admissionNo === adm) name = s.name; });
+  if (flag && !confirm('Mark ' + (name || adm) + ' as absent for ' + type + '?\n\nTheir missing ' + type + ' marks will show as "ABS" on the report card and will not count as missing.')) return;
+  google.script.run
+    .withSuccessHandler(function(res) { onReadiness(res && res.readiness); showToast(flag ? 'Marked absent for ' + type : 'Absence removed', 'success'); })
+    .withFailureHandler(function(e) { showToast(e.message || String(e), 'error'); })
+    .setAssessmentAbsence(curCls, adm, type, flag);
+}
+
+// ─── GENERATE BUTTON STATE ─────────────────────────────
+function updateGenButton() {
+  var btn = byId_('genBtn');
+  var note = byId_('genNote');
+  if (!btn || generationComplete) return;
+  var msg = '';
+  var enable = false;
+  if (isDirty()) {
+    msg = 'You have unsaved remarks. Click "Save remarks" first.';
+  } else if (!curReadiness) {
+    msg = 'Checking what is missing…';
+  } else if (curReadiness.ready) {
+    enable = true;
+  } else if (IS_ADMIN_USER) {
+    enable = true;
+    msg = 'Incomplete: ' + curReadiness.summaryText + ' As admin you can still generate (you will be asked to confirm).';
+  } else {
+    msg = 'Generate unlocks when everything is complete. ' + curReadiness.summaryText;
+  }
+  btn.disabled = !enable;
+  if (note) note.textContent = msg;
+  var sb = byId_('saveBtn');
+  if (sb) sb.className = 'btn btn-lg ' + (isDirty() ? 'btn-primary' : 'btn-outline');
+}
+
+// ─── OVERLAY HELPERS ───────────────────────────────────
+var RING_CIRCUMFERENCE = 2 * Math.PI * 60; // 376.99
+var generationComplete = false; // tracks if reports were successfully generated
+function openOverlay(totalStudents) {
+  // Reset to progress state
+  document.getElementById('genProgressState').style.display = '';
+  document.getElementById('genSuccessState').style.display = 'none';
+  document.getElementById('genErrorState').style.display = 'none';
+  // Reset ring
+  document.getElementById('ringFill').style.strokeDashoffset = RING_CIRCUMFERENCE;
+  document.getElementById('ringFill').classList.remove('done');
+  document.getElementById('ringPctNum').textContent = '0%';
+  document.getElementById('genBarFill').style.width = '0%';
+  document.getElementById('genBarFill').classList.remove('done');
+  // Reset text
+  document.getElementById('genModalTitle').textContent = 'Generating Report Cards';
+  document.getElementById('genModalSub').textContent = '0 of ' + totalStudents + ' students';
+  document.getElementById('genModalStatus').textContent = 'Preparing data…';
+  document.getElementById('genModalTime').textContent = 'Estimating time…';
+  // Show
+  document.getElementById('genOverlay').classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+function updateOverlay(generated, total, batchNum, totalBatches, elapsedMs) {
+  var pct = total > 0 ? Math.round((generated / total) * 100) : 0;
+  var offset = RING_CIRCUMFERENCE - (RING_CIRCUMFERENCE * pct / 100);
+  document.getElementById('ringFill').style.strokeDashoffset = offset;
+  document.getElementById('ringPctNum').textContent = pct + '%';
+  document.getElementById('genBarFill').style.width = pct + '%';
+  document.getElementById('genModalSub').textContent = generated + ' of ' + total + ' students';
+  document.getElementById('genModalStatus').textContent = 'Processing batch ' + batchNum + ' of ' + totalBatches + '…';
+  // Estimate remaining time
+  if (generated > 0 && generated < total) {
+    var msPerStudent = elapsedMs / generated;
+    var remaining = Math.round((total - generated) * msPerStudent / 1000);
+    if (remaining >= 60) {
+      var mins = Math.floor(remaining / 60);
+      var secs = remaining % 60;
+      document.getElementById('genModalTime').textContent = '~' + mins + 'm ' + secs + 's remaining';
+    } else {
+      document.getElementById('genModalTime').textContent = '~' + remaining + 's remaining';
+    }
+  }
+}
+function showOverlaySuccess(total) {
+  generationComplete = true;
+  document.getElementById('genProgressState').style.display = 'none';
+  document.getElementById('genSuccessState').style.display = '';
+  document.getElementById('genSuccessText').textContent = total + ' report card' + (total !== 1 ? 's' : '') + ' generated successfully';
+}
+function showOverlayError(message, partialCount) {
+  document.getElementById('genProgressState').style.display = 'none';
+  document.getElementById('genErrorState').style.display = '';
+  if (partialCount > 0) {
+    document.getElementById('genErrorText').textContent = 'Partial failure after ' + partialCount + ' report(s)';
+    document.getElementById('genErrorDetail').textContent = message + ' — Reports already created are in the review queue. Generating again creates new copies next to them.';
+  } else {
+    document.getElementById('genErrorText').textContent = 'Generation failed';
+    document.getElementById('genErrorDetail').textContent = message;
+  }
+}
+function closeOverlay() {
+  document.getElementById('genOverlay').classList.remove('active');
+  document.body.style.overflow = '';
+  var btn = document.getElementById('genBtn');
+  if (!btn) return;
+  if (generationComplete) {
+    // Keep button disabled after successful generation
+    btn.disabled = true;
+    btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 8l4 4 6-7"/></svg> Reports generated';
+    btn.classList.add('btn-done');
+  } else {
+    // Error or cancelled — restore the button, then re-check what is missing
+    btn.innerHTML = GEN_BTN_HTML;
+    updateGenButton();
+    loadReadiness();
+  }
+}
+// ─── CHUNKED GENERATION ────────────────────────────────
+//  Backend processes CHUNK_SIZE=8 students per call and returns:
+//    { generated, total, complete, nextStartIndex }
+//  We call repeatedly until complete===true.
+function generateReports(className) {
+  var btn = document.getElementById('genBtn');
+  // Remarks are saved on the server; nothing is sent from the text boxes.
+  if (isDirty()) { showToast('Save your remarks first', 'error'); return; }
+  var comments = {};
+  if (curReadiness && !curReadiness.ready) {
+    if (!confirm('This class is NOT complete:\n' + curReadiness.summaryText + '\n\nGenerate report cards anyway? Missing items will be blank on the PDFs.')) return;
+  } else if (!confirm('Generate report cards for every active student in ' + className + '?\n\nThis does NOT send anything to parents — it creates PDFs for admin review.')) return;
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner" style="width:14px;height:14px;border-width:2px;border-color:rgba(255,255,255,0.3);border-top-color:#fff"></div> Generating…';
+  // We'll compute total from first response
+  var totalGenerated = 0;
+  var totalStudents = 0;
+  var chunkSize = 8;
+  var startTime = Date.now();
+  // Open overlay immediately with placeholder
+  openOverlay('?');
+  function runChunk(startIndex) {
+    google.script.run
+      .withSuccessHandler(function(r) {
+        totalGenerated += r.generated;
+        totalStudents = r.total;
+        var totalBatches = Math.ceil(r.total / chunkSize);
+        var currentBatch = Math.ceil(totalGenerated / chunkSize);
+        var elapsed = Date.now() - startTime;
+        updateOverlay(totalGenerated, r.total, currentBatch, totalBatches, elapsed);
+        if (r.complete) {
+          // Ring to 100% and green
+          document.getElementById('ringFill').style.strokeDashoffset = 0;
+          document.getElementById('ringFill').classList.add('done');
+          document.getElementById('ringPctNum').textContent = '100%';
+          document.getElementById('genBarFill').style.width = '100%';
+          document.getElementById('genBarFill').classList.add('done');
+          // Small delay for the 100% animation to land, then show success
+          setTimeout(function() {
+            showOverlaySuccess(totalGenerated);
+            showToast(totalGenerated + ' report cards generated', 'success');
+          }, 700);
+        } else {
+          // More chunks to process
+          runChunk(r.nextStartIndex);
+        }
+      })
+      .withFailureHandler(function(e) {
+        showOverlayError(e.message || 'Unknown error', totalGenerated);
+        if (totalGenerated > 0) {
+          showToast('Partial generation: ' + totalGenerated + ' done, then error', 'warning');
+        }
+      })
+      .generateReportCardsForClass(className, comments, startIndex);
+  }
+  // Start first chunk at index 0
+  runChunk(0);
+}
+function esc(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&#39;');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,1575 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Students — AMIS Gradebook</title>
+  <?!= include('styles'); ?>
+  <style>
+    .bulk-bar {
+      position: sticky; bottom: 0; z-index: 10;
+      background: var(--bg); border-top: 1px solid var(--rule);
+      padding: 12px 16px; margin-top: -1px;
+      display: flex; align-items: center; gap: 12px;
+      border-radius: 0 0 var(--r-lg) var(--r-lg);
+    }
+    /* Email validation badge */
+    .email-cell {
+      display: flex; align-items: center; gap: 6px;
+      max-width: 220px;
+    }
+    .email-cell .email-text {
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      min-width: 0; flex: 1;
+    }
+    .email-badge {
+      display: inline-flex; align-items: center; gap: 3px;
+      font-size: 0.69rem; font-weight: 600;
+      padding: 2px 7px; border-radius: 999px;
+      white-space: nowrap; flex-shrink: 0;
+    }
+    .email-badge-invalid { background: rgba(220,38,38,0.10); color: #dc2626; }
+    .email-badge-missing { background: rgba(245,158,11,0.10); color: #b45309; }
+    .email-badge-valid   { background: rgba(22,163,74,0.08); color: #16a34a; }
+    .email-badge svg { flex-shrink: 0; }
+    /* Validation summary bar */
+    .validation-summary {
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      padding: 10px 14px; margin-bottom: 12px;
+      border-radius: var(--r-md);
+      font-size: 0.82rem; font-weight: 500;
+      background: var(--bg, #fff);
+      border: 1px solid var(--rule);
+    }
+    .validation-summary .vs-count { display: inline-flex; align-items: center; gap: 4px; }
+    .validation-summary .vs-invalid { color: #dc2626; }
+    .validation-summary .vs-missing { color: #b45309; }
+    .validation-summary .vs-valid   { color: #16a34a; }
+    .validation-summary .vs-close {
+      margin-left: auto; cursor: pointer;
+      color: var(--ink-muted); background: none; border: none;
+      padding: 2px 4px; border-radius: var(--r-sm);
+    }
+    .validation-summary .vs-close:hover { background: var(--bg-page, #f7f6f4); }
+
+    /* ───── STUDENT DETAIL PAGE ───── */
+    #detailView { display: none; }
+    .sd-back {
+      display: inline-flex; align-items: center; gap: 6px;
+      margin-bottom: 14px;
+    }
+    .sd-grid {
+      display: grid; gap: 16px;
+      grid-template-columns: 1fr;               /* phones / small tablets: one column */
+    }
+    @media (min-width: 900px) {
+      .sd-grid { grid-template-columns: 320px 1fr; align-items: start; }   /* desktop: profile + details */
+      .sd-profile { position: sticky; top: 16px; }
+    }
+    .sd-card {
+      background: var(--bg, #fff); border: 1px solid var(--rule);
+      border-radius: var(--r-lg); padding: 20px;
+    }
+    .sd-profile { text-align: center; }
+    .sd-profile .avatar-lg {
+      width: 84px; height: 84px; font-size: 1.6rem; margin: 0 auto 12px;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 50%; font-weight: 700;
+    }
+    .sd-name { font-size: 1.15rem; font-weight: 700; color: var(--ink); line-height: 1.25; word-break: break-word; }
+    .sd-adm {
+      margin-top: 6px; font-size: 0.8rem; color: var(--ink-muted);
+      display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+    }
+    .sd-pills { margin-top: 12px; display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+    .sd-actions { margin-top: 16px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+    .sd-section-title {
+      font-size: 0.72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+      color: var(--ink-muted); margin-bottom: 12px;
+    }
+    .sd-fields { display: grid; grid-template-columns: 1fr; gap: 14px 24px; }
+    @media (min-width: 600px) { .sd-fields { grid-template-columns: 1fr 1fr; } }
+    .sd-field .k { font-size: 0.72rem; color: var(--ink-muted); margin-bottom: 3px; }
+    .sd-field .v { font-size: 0.92rem; color: var(--ink); font-weight: 500; word-break: break-word; }
+    .sd-field .v a { color: inherit; }
+    .sd-field .v.empty { color: var(--ink-faint); font-weight: 400; }
+    .sd-warn {
+      margin-top: 4px; font-size: 0.74rem; color: #b45309;
+      background: rgba(245,158,11,0.10); border-radius: var(--r-sm); padding: 4px 8px; display: inline-block;
+    }
+    .sd-stack { display: grid; gap: 16px; }
+    /* On phones the actions become a sticky bottom bar so they are always reachable */
+    @media (max-width: 599px) {
+      .sd-profile .sd-actions-inline { display: none; }
+      .sd-mobile-bar {
+        position: sticky; bottom: 0; z-index: 10; display: flex; gap: 8px;
+        padding: 10px 12px; background: var(--bg); border-top: 1px solid var(--rule);
+        margin: 16px -4px 0;
+      }
+      .sd-mobile-bar .btn { flex: 1; justify-content: center; }
+    }
+    @media (min-width: 600px) { .sd-mobile-bar { display: none; } }
+
+    .field-hint.dob-hint { color: #b45309; }
+
+    /* ═════════ PHONE LAYOUT (screens narrower than 700px) ═════════
+       Desktop keeps the table. Phones get a card list, a ⋮ action sheet,
+       press-and-hold selection and a floating Add button. */
+    .m-only { display: none; }
+    .m-bar  { display: none; }
+    .m-sortrow { display: none; }
+    .m-list { display: none; }
+
+    @media (max-width: 699px) {
+      #listView .toolbar, #listView .table-wrap, #bulkBar { display: none !important; }
+      .m-only { display: block; }
+      .m-bar  { display: flex; }
+      .m-sortrow { display: flex; }
+      .m-list { display: grid; }
+    }
+
+    .m-bar { gap: 8px; align-items: center; margin: 4px 0 12px; }
+    .m-search {
+      flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
+      background: var(--bg, #fff); border: 1px solid var(--rule); border-radius: 12px;
+      padding-inline: 12px; height: 44px; color: var(--ink-muted);
+    }
+    .m-search input {
+      flex: 1; min-width: 0; border: 0; background: transparent; outline: 0;
+      font: inherit; font-size: .9rem; color: var(--ink); padding: 0; height: 100%; box-shadow: none;
+    }
+    .m-search:focus-within { border-color: var(--red, #c8261b); }
+    .m-class {
+      height: 44px; border: 1px solid var(--rule); background: var(--bg, #fff); color: var(--ink);
+      border-radius: 12px; padding-inline: 10px; font: inherit; font-size: .84rem; font-weight: 600;
+      width: auto; max-width: 38vw; flex: 0 0 auto;
+    }
+    .m-more { position: relative; flex: 0 0 auto; }
+    .m-iconbtn {
+      width: 44px; height: 44px; border: 1px solid var(--rule); background: var(--bg, #fff); color: var(--ink);
+      border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
+    }
+    .m-pop {
+      position: absolute; right: 0; top: 50px; z-index: 60; width: 210px;
+      background: var(--bg, #fff); border: 1px solid var(--rule); border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,.16); padding: 6px;
+    }
+    .m-pop[hidden] { display: none; }
+    .m-pop button {
+      width: 100%; text-align: left; border: 0; background: transparent; color: var(--ink);
+      padding: 11px 10px; border-radius: 8px; font: inherit; font-size: .88rem; cursor: pointer;
+      display: flex; gap: 10px; align-items: center;
+    }
+    .m-pop button:hover { background: var(--bg-page, #f7f6f4); }
+
+    .m-sortrow { align-items: center; gap: 8px; margin: -2px 0 10px; }
+    .m-sortchip {
+      display: inline-flex; align-items: center; gap: 6px; height: 34px; padding-inline: 12px;
+      border: 1px solid var(--rule); background: var(--bg, #fff); color: var(--ink);
+      border-radius: 999px; font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer;
+    }
+    .m-sortchip svg { color: var(--ink-muted); flex: 0 0 auto; }
+    .m-count { font-size: .76rem; color: var(--ink-muted); margin-left: auto; }
+    .m-list { gap: 8px; padding-bottom: 96px; }
+    .m-card {
+      display: flex; align-items: center; gap: 12px;
+      background: var(--bg, #fff); border: 1px solid var(--rule); border-radius: 14px;
+      padding: 10px 4px 10px 12px; min-height: 68px; cursor: pointer;
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    }
+    .m-card.on { background: rgba(200,38,27,.08); border-color: var(--red, #c8261b); }
+    .m-card .avatar { width: 42px; height: 42px; flex: 0 0 auto; }
+    .m-check {
+      width: 42px; height: 42px; border-radius: 50%; flex: 0 0 auto;
+      background: var(--red, #c8261b); color: #fff; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .m-who { flex: 1; min-width: 0; }
+    .m-name { font-size: .92rem; font-weight: 650; color: var(--ink); line-height: 1.25; overflow-wrap: anywhere; }
+    .m-sub { margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: .74rem; color: var(--ink-muted); }
+    .m-tag { font-size: .68rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(245,158,11,0.14); color: #b45309; }
+    .m-tag.bad { background: rgba(220,38,38,0.12); color: #dc2626; }
+    .m-kebab {
+      width: 44px; height: 44px; border: 0; background: transparent; color: var(--ink-muted);
+      border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; cursor: pointer; padding: 0;
+    }
+    .m-kebab:hover { background: var(--bg-page, #f7f6f4); color: var(--ink); }
+    .m-empty { text-align: center; color: var(--ink-muted); font-size: .88rem; padding: 40px 10px; }
+
+    .m-fab {
+      position: fixed; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 50;
+      height: 54px; padding-inline: 18px; border: 0; border-radius: 27px;
+      background: var(--red, #c8261b); color: #fff; font: inherit; font-weight: 700; font-size: .9rem;
+      display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+      box-shadow: 0 6px 18px rgba(200,38,27,.35);
+    }
+    .m-fab[hidden] { display: none; }
+
+    .m-selbar {
+      position: fixed; left: 0; right: 0; top: 0; z-index: 1100;
+      height: calc(56px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);
+      padding-inline: 8px; display: flex; align-items: center; gap: 4px;
+      background: #fbe8e5; color: #1d1c1a; border-bottom: 1px solid var(--rule);
+    }
+    .m-selbar[hidden] { display: none; }
+    .m-selbar h3 { margin: 0; flex: 1; font-size: .98rem; font-weight: 700; padding-left: 4px; }
+    .m-selbar button {
+      width: 44px; height: 44px; border: 0; background: transparent; color: inherit; border-radius: 50%;
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
+    }
+    .m-selbar button:hover { background: rgba(0,0,0,.07); }
+
+    .m-scrim { position: fixed; inset: 0; z-index: 1200; background: rgba(0,0,0,.42); opacity: 0; pointer-events: none; transition: opacity .18s; }
+    .m-scrim.open { opacity: 1; pointer-events: auto; }
+    .m-sheet {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 1201; background: var(--bg, #fff); color: var(--ink);
+      border-radius: 22px 22px 0 0; padding: 8px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+      transform: translateY(105%); transition: transform .22s ease; box-shadow: 0 -8px 30px rgba(0,0,0,.18);
+      max-width: 640px; margin-inline: auto;
+    }
+    .m-sheet.open { transform: none; }
+    .m-grab { width: 38px; height: 4px; border-radius: 2px; background: var(--rule); margin: 4px auto 12px; }
+    .m-who-row { display: flex; align-items: center; gap: 12px; padding: 2px 4px 12px; border-bottom: 1px solid var(--rule); margin-bottom: 6px; }
+    .m-who-row .avatar { width: 42px; height: 42px; flex: 0 0 auto; }
+    .m-act {
+      width: 100%; border: 0; background: transparent; color: var(--ink); display: flex; align-items: center; gap: 14px;
+      padding: 0 8px; min-height: 52px; border-radius: 12px; font: inherit; font-size: .95rem; text-align: left; cursor: pointer;
+    }
+    .m-act:hover { background: var(--bg-page, #f7f6f4); }
+    .m-act.danger { color: #dc2626; }
+    .m-sep { height: 1px; background: var(--rule); margin: 6px 0; }
+    .m-sheet-title { font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); padding: 2px 8px 6px; }
+    .m-act .tick { margin-left: auto; color: var(--red, #c8261b); display: inline-flex; }
+    .m-dir { display: flex; gap: 8px; padding: 4px 4px 2px; }
+    .m-dir button {
+      flex: 1; height: 46px; border-radius: 12px; border: 1px solid var(--rule); background: var(--bg, #fff);
+      color: var(--ink); font: inherit; font-weight: 650; font-size: .88rem; cursor: pointer;
+    }
+    .m-dir button[aria-pressed="true"] { background: var(--ink); color: var(--bg, #fff); border-color: var(--ink); }
+    /* Sortable table headers (desktop) */
+    .th-sort { font: inherit; text-transform: inherit; letter-spacing: inherit; color: inherit; font-weight: inherit; background: none; border: 0; padding: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+    .th-sort:hover { color: var(--ink); }
+    .th-sort .arr { font-size: .8rem; color: var(--red, #c8261b); min-width: .8em; }
+    #sortDirBtn { min-width: 92px; }
+    .m-confirm p { margin: 4px 4px 14px; font-size: .92rem; line-height: 1.45; }
+    .m-confirm .row { display: flex; gap: 10px; }
+    .m-confirm .row button {
+      flex: 1; height: 48px; border-radius: 12px; border: 1px solid var(--rule); background: var(--bg, #fff);
+      color: var(--ink); font: inherit; font-weight: 650; font-size: .9rem; cursor: pointer;
+    }
+    .m-confirm .row button.primary { background: #dc2626; border-color: #dc2626; color: #fff; }
+    @media (prefers-reduced-motion: reduce) { .m-sheet, .m-scrim { transition: none; } }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <?!= includeWithData('shell', shellData); ?>
+
+  <!-- ═════════════ LIST VIEW ═════════════ -->
+  <div id="listView">
+
+    <div class="page-header">
+      <h1 id="pageH1">Students</h1>
+      <p id="pageDesc">Loading…</p>
+    </div>
+
+    <!-- VALIDATION SUMMARY (hidden until validation runs) -->
+    <div class="validation-summary" id="validationSummary" style="display:none">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 5v3"/><circle cx="8" cy="11" r="0.5" fill="currentColor"/></svg>
+      <span id="vsSummaryText">–</span>
+      <span class="vs-count vs-invalid" id="vsInvalid" style="display:none">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
+        <span id="vsInvalidCount">0</span> invalid
+      </span>
+      <span class="vs-count vs-missing" id="vsMissing" style="display:none">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="4.5"/><path d="M6 4v2"/><circle cx="6" cy="8.5" r="0.5" fill="currentColor"/></svg>
+        <span id="vsMissingCount">0</span> missing
+      </span>
+      <span class="vs-count vs-valid" id="vsValid" style="display:none">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 6l3 3 5-5.5"/></svg>
+        <span id="vsValidCount">0</span> valid
+      </span>
+      <button class="vs-close" onclick="dismissValidation()" title="Dismiss">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l6 6M10 4l-6 6"/></svg>
+      </button>
+    </div>
+
+    <!-- TOOLBAR (desktop) -->
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <div class="search-wrap">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="6.5" cy="6.5" r="4"/><path d="M11 11l3 3"/></svg>
+          <input type="search" id="searchInput" placeholder="Search by name or ID…" oninput="filterTable()">
+        </div>
+        <? if(classes.length > 1) { ?>
+        <select id="classFilter" onchange="loadStudents()" style="width:auto">
+          <? if(shellData.staffRecord.isAdmin) { ?><option value="">All classes</option><? } ?>
+          <? classes.forEach(function(c){ ?><option value="<?= c ?>"><?= c ?></option><? }); ?>
+        </select>
+        <? } ?>
+        <select id="sortKey" onchange="setSortKey(this.value)" style="width:auto" aria-label="Sort students by"></select>
+        <button class="btn btn-outline btn-sm" id="sortDirBtn" onclick="toggleSortDir()" title="Reverse the order"></button>
+      </div>
+      <div class="toolbar-right">
+        <button class="btn btn-outline btn-sm" id="validateBtn" onclick="runEmailValidation()" title="Check parent emails for format errors and invalid domains">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 7l4 4 8-8"/></svg>
+          Validate Emails
+        </button>
+        <button class="btn btn-outline btn-sm" onclick="exportCSV()">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M7 1v8M4 6l3 3 3-3"/><path d="M2 11h10"/></svg>
+          Export CSV
+        </button>
+        <? if(classes.length > 0) { ?>
+        <button class="btn btn-primary btn-sm" onclick="openAddModal()">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 2v10M2 7h10"/></svg>
+          Add Student
+        </button>
+        <? } ?>
+      </div>
+    </div>
+
+    <!-- SEARCH BAR (phone) -->
+    <div class="m-bar">
+      <label class="m-search">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="6.8" cy="6.8" r="4.3"/><path d="M10.2 10.2l3.6 3.6"/></svg>
+        <input type="search" id="mSearch" placeholder="Search name or ID" aria-label="Search students" oninput="filterTable()">
+      </label>
+      <? if(classes.length > 1) { ?>
+      <select id="mClass" class="m-class" aria-label="Class" onchange="loadStudents()">
+        <? if(shellData.staffRecord.isAdmin) { ?><option value="">All classes</option><? } ?>
+        <? classes.forEach(function(c){ ?><option value="<?= c ?>"><?= c ?></option><? }); ?>
+      </select>
+      <? } ?>
+      <div class="m-more">
+        <button class="m-iconbtn" id="mMoreBtn" aria-label="More options" aria-expanded="false" aria-haspopup="true">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><circle cx="4" cy="9" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="14" cy="9" r="1.6"/></svg>
+        </button>
+        <div class="m-pop" id="mPop" hidden>
+          <button id="mPopSelect" hidden>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="12" height="12" rx="3"/><path d="M5 8l2 2 4-4"/></svg>
+            Select students
+          </button>
+          <button id="mPopValidate">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.5l4 4 8-9"/></svg>
+            Validate emails
+          </button>
+          <button id="mPopExport">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M5 7l3 3 3-3M3 13h10"/></svg>
+            Export CSV
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SORT (phone) -->
+    <div class="m-sortrow">
+      <button class="m-sortchip" id="mSortChip" aria-haspopup="dialog">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v10M2 10l2 2 2-2M10 12V2M8 4l2-2 2 2"/></svg>
+        <span id="mSortLabel">Sort</span>
+      </button>
+      <span class="m-count" id="mCount"></span>
+    </div>
+
+    <!-- CARD LIST (phone) -->
+    <div class="m-list" id="mList"></div>
+
+    <!-- TABLE (desktop) -->
+    <div class="table-wrap">
+      <table id="studentTable">
+        <thead>
+          <tr>
+            <th style="width:36px"><input type="checkbox" id="selectAll" onchange="toggleSelectAll(this)" title="Select all"></th>
+            <th>#</th>
+            <th aria-sort="none" id="thStudent"><button class="th-sort" data-col="first" title="Sort by name">Student <span class="arr"></span></button></th>
+            <th>Gender</th>
+            <th aria-sort="none" id="thClass"><button class="th-sort" data-col="class" title="Sort by class">Class <span class="arr"></span></button></th>
+            <th>Parent(s)</th>
+            <th>Parent Email</th>
+            <th>Parent Phone</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="studentBody">
+          <tr><td colspan="9"><div class="loading-state"><div class="spinner"></div> Loading students…</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div id="studentCount" style="font-size:0.78rem;color:var(--ink-muted);margin-top:8px"></div>
+
+    <!-- BULK ACTION BAR (desktop; hidden until a row is checked) -->
+    <div class="bulk-bar" id="bulkBar" style="display:none">
+      <span style="font-size:0.86rem;font-weight:600;color:var(--ink)"><span id="bulkCount">0</span> selected</span>
+      <button class="btn btn-outline btn-sm" onclick="bulkTransfer()">Transfer selected</button>
+      <button class="btn btn-danger btn-sm" onclick="bulkDeactivate()">Remove selected</button>
+      <button class="btn btn-ghost btn-sm" onclick="clearSelection()">Cancel</button>
+    </div>
+  </div>
+
+  <!-- ═════════════ STUDENT DETAIL PAGE ═════════════ -->
+  <div id="detailView">
+    <button class="btn btn-ghost btn-sm sd-back" onclick="backToList()">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2L4 7l5 5"/></svg>
+      Back to students
+    </button>
+    <div class="sd-grid" id="detailBody"></div>
+  </div>
+
+  <!-- PHONE CHROME: floating add button, selection bar, action sheet -->
+  <div class="m-only">
+    <? if(classes.length > 0) { ?>
+    <button class="m-fab" id="mFab" onclick="openAddModal()">
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 3v12M3 9h12"/></svg>
+      Add student
+    </button>
+    <? } ?>
+    <div class="m-selbar" id="mSelbar" hidden>
+      <button id="mSelClose" aria-label="Cancel selection">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l10 10M14 4L4 14"/></svg>
+      </button>
+      <h3 id="mSelCount">0 selected</h3>
+      <button id="mSelMove" aria-label="Transfer selected" title="Transfer">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3l4 3.5L13 10"/><path d="M2 6.5h15"/><path d="M7 17l-4-3.5L7 10"/><path d="M18 13.5H3"/></svg>
+      </button>
+      <button id="mSelDel" aria-label="Remove selected" title="Remove" style="color:#dc2626">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5h13M8 5.5v-2h4v2M5.5 5.5l.7 11h7.6l.7-11"/></svg>
+      </button>
+    </div>
+    <div class="m-scrim" id="mScrim"></div>
+    <div class="m-sheet" id="mSheet" role="dialog" aria-modal="true" aria-label="Student actions"></div>
+  </div>
+
+  <!-- ADD / EDIT STUDENT MODAL -->
+  <div class="modal-backdrop" id="addModal">
+    <div class="modal">
+      <div class="modal-header">
+        <div class="modal-title" id="addModalTitle">Add Student</div>
+        <button class="modal-close" onclick="closeAddModal()">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <div class="field-row">
+            <label>First Name *</label>
+            <input type="text" id="addFirstName" placeholder="e.g. Amara">
+          </div>
+          <div class="field-row">
+            <label>Last Name *</label>
+            <input type="text" id="addLastName" placeholder="e.g. Mwangi">
+          </div>
+        </div>
+        <div class="field-group">
+          <div class="field-row">
+            <label>Gender *</label>
+            <select id="addGender">
+              <option value="">Select…</option>
+              <option value="MALE">Male</option>
+              <option value="FEMALE">Female</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label>Class *</label>
+            <select id="addClass">
+              <option value="">Select…</option>
+              <? classes.forEach(function(c){ ?><option value="<?= c ?>"><?= c ?></option><? }); ?>
+            </select>
+          </div>
+        </div>
+        <div class="field-group">
+          <div class="field-row">
+            <label>Date of Birth</label>
+            <input type="date" id="addDOB">
+            <div class="field-hint dob-hint" id="addDobHint" style="display:none"></div>
+          </div>
+          <div class="field-row">
+            <label>Nationality</label>
+            <input type="text" id="addNat" placeholder="e.g. Tanzanian">
+          </div>
+        </div>
+        <div class="field-group">
+        <div class="field-row">
+        <label>Parent Email</label>
+        <input type="email" id="addEmail" placeholder="parent@example.com">
+        </div>
+        </div>
+        <div style="font-weight:600;font-size:.85rem;margin:14px 0 6px">Parent / guardian 1 <span style="font-weight:400;opacity:.7">(optional)</span></div>
+        <div class="field-group">
+        <div class="field-row">
+        <label>First name</label>
+        <input type="text" id="addP1First" maxlength="60" placeholder="e.g. Amina">
+        </div>
+        <div class="field-row">
+        <label>Last name</label>
+        <input type="text" id="addP1Last" maxlength="60" placeholder="e.g. Juma">
+        </div>
+        </div>
+        <div class="field-group">
+        <div class="field-row">
+        <label>Phone</label>
+        <input type="text" id="addPhone" maxlength="30" placeholder="e.g. +255 7XX XXX XXX">
+        </div>
+        </div>
+        <details id="addP2Box" style="margin-top:12px">
+        <summary style="cursor:pointer;font-weight:600;font-size:.85rem">Parent / guardian 2 <span style="font-weight:400;opacity:.7">(optional, click to add)</span></summary>
+        <div class="field-group" style="margin-top:8px">
+        <div class="field-row">
+        <label>First name</label>
+        <input type="text" id="addP2First" maxlength="60">
+        </div>
+        <div class="field-row">
+        <label>Last name</label>
+        <input type="text" id="addP2Last" maxlength="60">
+        </div>
+        </div>
+        <div class="field-group">
+        <div class="field-row">
+        <label>Phone</label>
+        <input type="text" id="addP2Phone" maxlength="30" placeholder="e.g. +255 7XX XXX XXX">
+        </div>
+        </div>
+        </details>
+        <div class="result-box" id="addResult"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeAddModal()">Cancel</button>
+        <button class="btn btn-primary" id="addSaveBtn">Add Student</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TRANSFER MODAL -->
+  <div class="modal-backdrop" id="transferModal">
+    <div class="modal">
+      <div class="modal-header">
+        <div class="modal-title" id="transferModalTitle">Transfer Student</div>
+        <button class="modal-close" onclick="closeTransferModal()">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:0.86rem;color:var(--ink-muted);margin-bottom:14px">
+          Transferring: <strong id="transferName">–</strong>
+          <br>Current class: <strong id="transferFrom">–</strong>
+        </p>
+        <div class="field-row">
+          <label>Move to class *</label>
+          <select id="transferToClass">
+            <option value="">Select destination…</option>
+          </select>
+          <div class="field-hint">Only classes other than the student's current one are shown.</div>
+        </div>
+        <div class="field-row">
+          <label>Reason</label>
+          <input type="text" id="transferReason" placeholder="e.g. Changed stream, parent request…">
+        </div>
+        <div class="result-box" id="transferResult"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeTransferModal()">Cancel</button>
+        <button class="btn btn-primary" id="transferSaveBtn">Transfer</button>
+      </div>
+    </div>
+  </div>
+
+  <?!= include('shell_close'); ?>
+</div>
+
+<script>
+var isAdmin = ('<?!= shellData.staffRecord.isAdmin ? "true" : "false" ?>' === 'true');
+var myClasses = <?!= JSON.stringify(classes) ?>;
+var myClass = myClasses.length === 1 ? myClasses[0] : '';
+var canManage = myClasses.length > 0;
+var allClasses = <?!= JSON.stringify(classes) ?>;
+var allStudents = [];
+var editingAdmissionNo = null;
+var editingStudent = null;      // the student being edited (to know what the original DOB was)
+var transferAdms = [];
+var currentDetailAdm = null;    // admission no shown on the detail page (null = list view)
+var afterLoad = null;           // callback to run once the list has reloaded
+
+// Email validation state
+var emailValidationResults = {}; // admissionNo → { status, reason }
+
+// Phone-layout state
+var mSel = {};                  // selected admission numbers (phone selection mode)
+var mSelecting = false;
+var mLongPress = false, mLpTimer = null;
+var sheetAdm = null;            // student the action sheet is open for
+
+/* ───────────── SORTING ───────────── */
+// Default: first name A → Z (the way names are shown). Teachers can change the field and the direction.
+var SORTS = [
+  { key: 'first', label: 'First name',       kind: 'text' },
+  { key: 'last',  label: 'Surname',          kind: 'text' },
+  { key: 'adm',   label: 'Admission number', kind: 'num'  },
+  { key: 'class', label: 'Class',            kind: 'text' },
+  { key: 'dob',   label: 'Date of birth',    kind: 'date' }
+];
+var sortKey = 'first', sortDir = 'asc';
+try {
+  var savedSort = JSON.parse(localStorage.getItem('amis.students.sort') || 'null');
+  if (savedSort && SORTS.some(function(o){ return o.key === savedSort.key; }) && (savedSort.dir === 'asc' || savedSort.dir === 'desc')) {
+    sortKey = savedSort.key; sortDir = savedSort.dir;
+  }
+} catch (e) {}
+
+function sortDef(k) { for (var i = 0; i < SORTS.length; i++) if (SORTS[i].key === k) return SORTS[i]; return SORTS[0]; }
+function dirLabel(k, d) {
+  var kind = sortDef(k).kind;
+  if (kind === 'num')  return d === 'asc' ? 'Low → High' : 'High → Low';
+  if (kind === 'date') return d === 'asc' ? 'Oldest first' : 'Youngest first';
+  return d === 'asc' ? 'A → Z' : 'Z → A';
+}
+function cmpText(a, b) { return String(a || '').localeCompare(String(b || ''), undefined, { sensitivity: 'base', numeric: true }); }
+
+function sortStudents(list) {
+  var sign = sortDir === 'asc' ? 1 : -1;
+  var out = list.slice();
+  out.sort(function(a, b) {
+    var c = 0;
+    if (sortKey === 'first')      c = cmpText(a.firstName, b.firstName) || cmpText(a.lastName, b.lastName);
+    else if (sortKey === 'last')  c = cmpText(a.lastName, b.lastName) || cmpText(a.firstName, b.firstName);
+    else if (sortKey === 'adm')   c = cmpText(a.admissionNo, b.admissionNo);
+    else if (sortKey === 'class') c = cmpText(a.currentClass, b.currentClass) || cmpText(a.firstName, b.firstName) || cmpText(a.lastName, b.lastName);
+    else if (sortKey === 'dob') {
+      var x = a.dobIso || '', y = b.dobIso || '';
+      if (!x && !y) return cmpText(a.firstName, b.firstName);
+      if (!x) return 1;                 // students with no valid date always go last
+      if (!y) return -1;
+      c = x < y ? -1 : x > y ? 1 : cmpText(a.firstName, b.firstName);
+    }
+    return (c || cmpText(a.admissionNo, b.admissionNo)) * sign;
+  });
+  return out;
+}
+
+function applySort(key, dir) {
+  if (key) sortKey = key;
+  if (dir) sortDir = dir;
+  try { localStorage.setItem('amis.students.sort', JSON.stringify({ key: sortKey, dir: sortDir })); } catch (e) {}
+  syncSortUi();
+  filterTable();
+}
+function setSortKey(k) { applySort(k, 'asc'); }
+function toggleSortDir() { applySort(null, sortDir === 'asc' ? 'desc' : 'asc'); }
+
+function syncSortUi() {
+  var sel = $('sortKey');
+  if (sel) {
+    if (!sel.options.length) SORTS.forEach(function(o) { sel.add(new Option('Sort: ' + o.label, o.key)); });
+    sel.value = sortKey;
+  }
+  var btn = $('sortDirBtn');
+  if (btn) btn.textContent = dirLabel(sortKey, sortDir);
+  var chip = $('mSortLabel');
+  if (chip) chip.textContent = sortDef(sortKey).label + ' · ' + dirLabel(sortKey, sortDir);
+  // Table header arrows and aria-sort
+  var arrow = sortDir === 'asc' ? '↑' : '↓';
+  [['thStudent', 'first'], ['thClass', 'class']].forEach(function(p) {
+    var th = $(p[0]); if (!th) return;
+    var active = (p[1] === 'first') ? (sortKey === 'first' || sortKey === 'last') : sortKey === p[1];
+    th.setAttribute('aria-sort', active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none');
+    th.querySelector('.arr').textContent = active ? arrow : '';
+  });
+}
+
+document.addEventListener('click', function(e) {
+  var b = e.target.closest('.th-sort'); if (!b) return;
+  var col = b.getAttribute('data-col');
+  var same = (col === 'first') ? (sortKey === 'first' || sortKey === 'last') : sortKey === col;
+  if (same) toggleSortDir(); else applySort(col, 'asc');
+});
+
+function openSortSheet() {
+  var html = '<div class="m-grab"></div><div class="m-sheet-title">Sort students by</div>';
+  SORTS.forEach(function(o) {
+    html += '<button class="m-act" data-a="sortkey" data-v="' + o.key + '">' + esc(o.label) +
+      (o.key === sortKey ? '<span class="tick">' + ICON.check + '</span>' : '') + '</button>';
+  });
+  html += '<div class="m-sep"></div><div class="m-dir">' +
+    '<button data-a="sortdir" data-v="asc" aria-pressed="' + (sortDir === 'asc') + '">' + dirLabel(sortKey, 'asc') + '</button>' +
+    '<button data-a="sortdir" data-v="desc" aria-pressed="' + (sortDir === 'desc') + '">' + dirLabel(sortKey, 'desc') + '</button></div>';
+  showSheet(html);
+}
+
+/* ───────────── helpers ───────────── */
+
+function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+function $(id) { return document.getElementById(id); }
+
+function isMobile() { return window.matchMedia('(max-width: 699px)').matches; }
+
+/** Class filter value from whichever toolbar is on screen (kept in sync). */
+function getClassFilter() {
+  var d = $('classFilter'), m = $('mClass');
+  if (isMobile() && m) return m.value;
+  return d ? d.value : myClass;
+}
+function syncClassFilters() {
+  var v = getClassFilter(), d = $('classFilter'), m = $('mClass');
+  if (d) d.value = v;
+  if (m) m.value = v;
+}
+function getQuery() {
+  var mobile = isMobile();
+  var a = $('searchInput'), b = $('mSearch');
+  var v = (mobile ? b : a).value;
+  if (a) a.value = v;
+  if (b) b.value = v;
+  return v.toLowerCase();
+}
+
+function findStudent(adm) {
+  for (var i = 0; i < allStudents.length; i++) if (allStudents[i].admissionNo === adm) return allStudents[i];
+  return null;
+}
+
+function ageFromIso(iso) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+  if (!m) return '';
+  var now = new Date(), y = now.getFullYear() - +m[1], mo = now.getMonth() + 1 - +m[2];
+  if (mo < 0 || (mo === 0 && now.getDate() < +m[3])) { y--; mo += 12; }
+  if (now.getDate() < +m[3]) mo--;
+  if (mo < 0) mo += 12;
+  if (y < 0) return '';
+  return y + ' yr' + (y === 1 ? '' : 's') + (mo ? ' ' + mo + ' mo' : '');
+}
+
+function todayIso() {
+  var d = new Date();
+  return d.getFullYear() + '-' + ('0'+(d.getMonth()+1)).slice(-2) + '-' + ('0'+d.getDate()).slice(-2);
+}
+
+var ICON = {
+  eye:   '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 10S4.5 4.5 10 4.5 18.5 10 18.5 10 15.5 15.5 10 15.5 1.5 10 1.5 10z"/><circle cx="10" cy="10" r="2.4"/></svg>',
+  edit:  '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3l3.5 3.5L7 16.5H3.5V13z"/></svg>',
+  move:  '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3l4 3.5L13 10"/><path d="M2 6.5h15"/><path d="M7 17l-4-3.5L7 10"/><path d="M18 13.5H3"/></svg>',
+  del:   '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5h13M8 5.5v-2h4v2M5.5 5.5l.7 11h7.6l.7-11"/></svg>',
+  dots:  '<svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><circle cx="10" cy="4" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="10" cy="16" r="1.7"/></svg>',
+  check: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>'
+};
+
+/* ───────────── list ───────────── */
+
+function loadStudents() {
+  syncClassFilters();
+  var cls = getClassFilter();
+  exitSelectMode();
+
+  if (currentDetailAdm === null) {
+    $('studentBody').innerHTML =
+      '<tr><td colspan="9"><div class="loading-state"><div class="spinner"></div></div></td></tr>';
+    $('mList').innerHTML = '<div class="m-empty">Loading students…</div>';
+  }
+
+  google.script.run
+    .withSuccessHandler(renderStudents)
+    .withFailureHandler(function(e){ showToast(e.message||'Failed to load students','error'); })
+    .getStudentListV2(cls);
+}
+
+function renderStudents(data) {
+  if (!data) {
+    $('pageH1').textContent = 'Students';
+    $('pageDesc').textContent = 'Could not load student data.';
+    var msg = '<div class="result-box error" style="display:block">Failed to load students. The server returned no data — please refresh the page or contact an administrator.</div>';
+    $('studentBody').innerHTML = '<tr><td colspan="9">' + msg + '</td></tr>';
+    $('mList').innerHTML = msg;
+    return;
+  }
+  $('pageH1').textContent = data.className && data.className !== 'All Classes' ? 'Students — '+data.className : 'All Students';
+  allStudents = data.students || [];
+  $('pageDesc').textContent = allStudents.length + ' active students';
+  filterTable();
+
+  if (afterLoad) { var cb = afterLoad; afterLoad = null; cb(); }
+}
+
+function renderTable(students) {
+  var body = $('studentBody');
+  $('studentCount').textContent = students.length + ' student' + (students.length===1?'':'s');
+
+  if (!students.length) {
+    body.innerHTML = '<tr><td colspan="9"><div class="empty-state"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="20" cy="18" r="10"/><path d="M4 46c0-8.8 7.2-16 16-16s16 7.2 16 16"/></svg><h3>No students found</h3><p>Try adjusting the search or filter.</p></div></td></tr>';
+    return;
+  }
+
+  body.innerHTML = students.map(function(s, i) {
+    var initStr = initials(s.firstName, s.lastName);
+    var col = avatarColor(s.firstName + s.lastName);
+    var trackCls = s.track==='Numeric'?'pill-numeric':s.track==='Skill-4'?'pill-skill4':'pill-skill3';
+    var adm = esc(s.admissionNo);
+
+    // Email validation badge
+    var emailBadge = '';
+    var vr = emailValidationResults[s.admissionNo];
+    if (vr) {
+      if (vr.status === 'invalid') {
+        emailBadge = '<span class="email-badge email-badge-invalid" title="' + esc(vr.reason) + '">' +
+          '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5"/></svg>' +
+          'Invalid</span>';
+      } else if (vr.status === 'missing') {
+        emailBadge = '<span class="email-badge email-badge-missing" title="' + esc(vr.reason) + '">' +
+          '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="5" cy="5" r="4"/><path d="M5 3v2"/><circle cx="5" cy="7.5" r="0.4" fill="currentColor"/></svg>' +
+          'Missing</span>';
+      } else if (vr.status === 'valid') {
+        emailBadge = '<span class="email-badge email-badge-valid">' +
+          '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 5l2.5 2.5 4-4.5"/></svg>' +
+          'OK</span>';
+      }
+    }
+
+    // NOTE: buttons only carry the admission number; the student is looked up in JS.
+    // (Putting JSON/names inside onclick broke on names with an apostrophe, e.g. NG'ABOLI.)
+    return '<tr>' +
+      '<td><input type="checkbox" class="row-check" value="'+adm+'" onchange="updateBulkBar()"></td>' +
+      '<td style="color:var(--ink-faint);font-size:0.78rem">'+(i+1)+'</td>' +
+      '<td class="primary"><div class="student-cell">' +
+        '<div class="avatar av-'+col+'">'+initStr+'</div>' +
+        '<div><div>'+esc(s.firstName)+' '+esc(s.lastName)+'</div>' +
+        '<div style="font-size:0.74rem;color:var(--ink-muted)">'+adm+'</div></div>' +
+      '</div></td>' +
+      '<td><span class="pill '+(s.gender==='FEMALE'?'pill-purple':'pill-blue')+'" style="font-size:0.69rem">'+esc(s.gender||'–')+'</span></td>' +
+      '<td><span class="pill '+trackCls+'" style="font-size:0.69rem">'+esc(s.currentClass)+'</span></td>' +
+      '<td style="font-size:0.78rem;color:var(--ink-muted)">' +
+        (pName(s.parent1FirstName, s.parent1LastName) ? '<div>'+esc(pName(s.parent1FirstName, s.parent1LastName))+'</div>' : '<div style="color:var(--ink-faint)">—</div>') +
+        (pName(s.parent2FirstName, s.parent2LastName) ? '<div>'+esc(pName(s.parent2FirstName, s.parent2LastName))+'</div>' : '') +
+      '</td>' +
+      '<td style="font-size:0.78rem;color:var(--ink-muted)">' +
+        '<div class="email-cell">' +
+        emailBadge +
+        '<span class="email-text">' +
+          (s.parentEmail?'<a href="mailto:'+esc(s.parentEmail)+'" style="color:inherit">'+esc(s.parentEmail)+'</a>':'<span style="color:var(--ink-faint)">—</span>') +
+        '</span>' +
+        '</div>' +
+      '</td>' +
+      '<td style="font-size:0.78rem;color:var(--ink-muted);white-space:nowrap">' +
+        (s.parentPhone?'<a href="tel:'+esc(s.parentPhone)+'" style="color:inherit">'+esc(s.parentPhone)+'</a>':'<span style="color:var(--ink-faint)">—</span>') +
+      '</td>' +
+      '<td style="white-space:nowrap">' +
+        '<button class="btn btn-ghost btn-sm" title="View details" aria-label="View details" onclick="viewStudent(\''+adm+'\')">' +
+          '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 7s2.3-4.5 6-4.5S13 7 13 7s-2.3 4.5-6 4.5S1 7 1 7z"/><circle cx="7" cy="7" r="1.8"/></svg>' +
+        '</button>' +
+        (canManage ?
+          '<button class="btn btn-ghost btn-sm" title="Edit" aria-label="Edit" onclick="editStudent(\''+adm+'\')">' +
+            '<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M9.5 1.5l2 2-7 7H2.5v-2z"/></svg>' +
+          '</button>' +
+          '<button class="btn btn-ghost btn-sm" title="Transfer" aria-label="Transfer" onclick="transferOne(\''+adm+'\')">' +
+            '<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M9 1l3 2.5L9 6"/><path d="M1 3.5h11"/><path d="M4 12l-3-2.5L4 7"/><path d="M12 9.5H1"/></svg>' +
+          '</button>' +
+          '<button class="btn btn-ghost btn-sm" title="Remove" aria-label="Remove" onclick="removeOne(\''+adm+'\')">' +
+            '<svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 3.5h8M5 3.5v-1a1 1 0 011-1h1a1 1 0 011 1v1M4 3.5l.5 7a1 1 0 001 1h3a1 1 0 001-1l.5-7"/></svg>' +
+          '</button>'
+        : '') +
+      '</td>' +
+    '</tr>';
+  }).join('');
+}
+
+/* ───────────── PHONE: CARD LIST ───────────── */
+
+function renderCards(students) {
+  var box = $('mList');
+  if (!students.length) {
+    box.innerHTML = '<div class="m-empty">No students found. Try a different search or class.</div>';
+    return;
+  }
+  box.innerHTML = students.map(function(s) {
+    var adm = esc(s.admissionNo);
+    var on = !!mSel[s.admissionNo];
+    var col = avatarColor(s.firstName + s.lastName);
+    var avatar = on
+      ? '<span class="m-check">' + ICON.check + '</span>'
+      : '<div class="avatar av-' + col + '">' + initials(s.firstName, s.lastName) + '</div>';
+
+    var tags = '';
+    var vr = emailValidationResults[s.admissionNo];
+    if (vr && vr.status === 'invalid')        tags += '<span class="m-tag bad">Invalid email</span>';
+    else if (!s.parentEmail)                  tags += '<span class="m-tag">No parent email</span>';
+    if (s.dob && !s.dobIso)                   tags += '<span class="m-tag">Check date of birth</span>';
+    if (!pName(s.parent1FirstName, s.parent1LastName)) tags += '<span class="m-tag">No parent name</span>';
+
+    return '<div class="m-card' + (on ? ' on' : '') + '" data-adm="' + adm + '" role="button" tabindex="0" aria-pressed="' + on + '">' +
+      avatar +
+      '<div class="m-who">' +
+        '<div class="m-name">' + esc(s.firstName) + ' ' + esc(s.lastName) + '</div>' +
+        '<div class="m-sub"><span>' + adm + '</span><span>·</span><span>' + esc(s.currentClass) + '</span>' + tags + '</div>' +
+      '</div>' +
+      (mSelecting ? '' : '<button class="m-kebab" data-kebab="' + adm + '" aria-label="Actions for ' + esc(s.firstName + ' ' + s.lastName) + '">' + ICON.dots + '</button>') +
+    '</div>';
+  }).join('');
+}
+
+function mSelCount() { return Object.keys(mSel).length; }
+
+function syncMobileChrome() {
+  var fab = $('mFab');
+  if (fab) fab.hidden = mSelecting || currentDetailAdm !== null;
+  var bar = $('mSelbar');
+  if (bar) bar.hidden = !mSelecting;
+  if ($('mSelCount')) $('mSelCount').textContent = mSelCount() + ' selected';
+  var sel = $('mPopSelect');
+  if (sel) sel.hidden = !canManage;
+}
+
+function enterSelectMode(adm) { mSelecting = true; mSel = {}; if (adm) mSel[adm] = true; syncMobileChrome(); filterTable(); }
+function exitSelectMode() {
+  if (!mSelecting && !mSelCount()) return;
+  mSelecting = false; mSel = {}; syncMobileChrome(); filterTable();
+}
+function toggleMobileSelect(adm) {
+  if (mSel[adm]) delete mSel[adm]; else mSel[adm] = true;
+  if (!mSelCount()) { exitSelectMode(); return; }
+  syncMobileChrome(); filterTable();
+}
+
+(function wireCardList() {
+  var list = $('mList');
+
+  // Press and hold a card = start selecting (only for people who can manage students)
+  list.addEventListener('pointerdown', function(e) {
+    if (!canManage) return;
+    var card = e.target.closest('.m-card'); if (!card || e.target.closest('.m-kebab')) return;
+    mLongPress = false; card._x = e.clientX; card._y = e.clientY;
+    clearTimeout(mLpTimer);
+    mLpTimer = setTimeout(function() {
+      mLongPress = true;
+      if (!mSelecting) enterSelectMode(card.dataset.adm); else toggleMobileSelect(card.dataset.adm);
+      try { if (navigator.vibrate) navigator.vibrate(12); } catch (x) {}
+    }, 450);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(function(ev) {
+    list.addEventListener(ev, function() { clearTimeout(mLpTimer); });
+  });
+  list.addEventListener('pointermove', function(e) {
+    var card = e.target.closest('.m-card'); if (!card) return;
+    if (Math.abs(e.clientX - card._x) > 8 || Math.abs(e.clientY - card._y) > 8) clearTimeout(mLpTimer);
+  });
+  list.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+
+  list.addEventListener('click', function(e) {
+    if (mLongPress) { mLongPress = false; return; }
+    var k = e.target.closest('.m-kebab');
+    if (k) { openSheet(k.getAttribute('data-kebab')); return; }
+    var card = e.target.closest('.m-card'); if (!card) return;
+    var adm = card.dataset.adm;
+    if (mSelecting) toggleMobileSelect(adm); else viewStudent(adm);
+  });
+  list.addEventListener('keydown', function(e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var card = e.target.closest('.m-card'); if (!card || e.target.closest('.m-kebab')) return;
+    e.preventDefault();
+    if (mSelecting) toggleMobileSelect(card.dataset.adm); else viewStudent(card.dataset.adm);
+  });
+
+  $('mSelClose').addEventListener('click', exitSelectMode);
+  $('mSelMove').addEventListener('click', function() {
+    var adms = Object.keys(mSel); if (!adms.length) return;
+    openTransferModal(adms, adms.length + ' selected student' + (adms.length === 1 ? '' : 's'), null);
+  });
+  $('mSelDel').addEventListener('click', function() { askRemove(Object.keys(mSel)); });
+
+  // ⋯ menu
+  function closePop() { $('mPop').hidden = true; $('mMoreBtn').setAttribute('aria-expanded', 'false'); }
+  $('mMoreBtn').addEventListener('click', function(e) {
+    e.stopPropagation();
+    var willOpen = $('mPop').hidden;
+    $('mPop').hidden = !willOpen;
+    this.setAttribute('aria-expanded', String(willOpen));
+  });
+  $('mPopSelect').addEventListener('click', function() { closePop(); enterSelectMode(null); showToast('Tap students to select them', 'info'); });
+  $('mPopValidate').addEventListener('click', function() { closePop(); runEmailValidation(); });
+  $('mPopExport').addEventListener('click', function() { closePop(); exportCSV(); });
+  document.addEventListener('click', function(e) { if (!e.target.closest('.m-more')) closePop(); });
+
+  $('mSortChip').addEventListener('click', openSortSheet);
+  $('mScrim').addEventListener('click', closeSheet);
+  document.addEventListener('keydown', function(e) { if (e.key === 'Escape') { closeSheet(); closePop(); } });
+  $('mSheet').addEventListener('click', onSheetClick);
+})();
+
+/* ───────────── PHONE: ACTION SHEET ───────────── */
+
+function showSheet(html) {
+  $('mSheet').innerHTML = html;
+  $('mSheet').classList.add('open');
+  $('mScrim').classList.add('open');
+}
+function closeSheet() {
+  $('mSheet').classList.remove('open');
+  $('mScrim').classList.remove('open');
+}
+
+function openSheet(adm) {
+  var s = findStudent(adm); if (!s) return;
+  sheetAdm = adm;
+  var col = avatarColor(s.firstName + s.lastName);
+  var html =
+    '<div class="m-grab"></div>' +
+    '<div class="m-who-row"><div class="avatar av-' + col + '">' + initials(s.firstName, s.lastName) + '</div>' +
+      '<div><div style="font-weight:700">' + esc(s.firstName) + ' ' + esc(s.lastName) + '</div>' +
+      '<div style="font-size:.76rem;color:var(--ink-muted)">' + esc(s.admissionNo) + ' · ' + esc(s.currentClass) + '</div></div></div>' +
+    '<button class="m-act" data-a="view">' + ICON.eye + 'View details</button>';
+  if (canManage) {
+    html +=
+      '<button class="m-act" data-a="edit">' + ICON.edit + 'Edit</button>' +
+      '<button class="m-act" data-a="move">' + ICON.move + 'Transfer to another class</button>' +
+      '<div class="m-sep"></div>' +
+      '<button class="m-act danger" data-a="del">' + ICON.del + 'Remove student</button>';
+  }
+  showSheet(html);
+}
+
+function onSheetClick(e) {
+  var b = e.target.closest('[data-a]'); if (!b) return;
+  var a = b.getAttribute('data-a'), adm = sheetAdm;
+  if (a === 'sortkey') { closeSheet(); applySort(b.getAttribute('data-v'), 'asc'); return; }
+  if (a === 'sortdir') { closeSheet(); applySort(null, b.getAttribute('data-v')); return; }
+  if (a === 'view')        { closeSheet(); viewStudent(adm); }
+  else if (a === 'edit')   { closeSheet(); editStudent(adm); }
+  else if (a === 'move')   { closeSheet(); transferOne(adm); }
+  else if (a === 'del')    { askRemove([adm]); }
+  else if (a === 'cancel') { closeSheet(); }
+  else if (a === 'confirm') {
+    var ids = ($('mSheet').getAttribute('data-ids') || '').split(',').filter(Boolean);
+    closeSheet();
+    doRemove(ids);
+  }
+}
+
+/* ───────────── STUDENT DETAIL PAGE ───────────── */
+
+function viewStudent(adm, skipHistory) {
+  var s = findStudent(adm);
+  if (!s) { showToast('Student not found', 'error'); return; }
+  currentDetailAdm = adm;
+  renderDetail(s);
+  $('listView').style.display = 'none';
+  $('detailView').style.display = 'block';
+  syncMobileChrome();
+  window.scrollTo(0, 0);
+  if (!skipHistory) { try { history.pushState({ detail: adm }, ''); } catch (e) {} }
+}
+
+function backToList(skipHistory) {
+  currentDetailAdm = null;
+  $('detailView').style.display = 'none';
+  $('listView').style.display = 'block';
+  syncMobileChrome();
+  if (!skipHistory) { try { if (history.state && history.state.detail) history.back(); } catch (e) {} }
+}
+
+window.addEventListener('popstate', function(ev) {
+  var st = ev.state;
+  if (st && st.detail && findStudent(st.detail)) { viewStudent(st.detail, true); }
+  else if (currentDetailAdm !== null) { backToList(true); }
+});
+
+function detailField(label, valueHtml, empty) {
+  return '<div class="sd-field"><div class="k">'+esc(label)+'</div><div class="v'+(empty?' empty':'')+'">'+valueHtml+'</div></div>';
+}
+
+function renderDetail(s) {
+  var col = avatarColor(s.firstName + s.lastName);
+  var trackCls = s.track==='Numeric'?'pill-numeric':s.track==='Skill-4'?'pill-skill4':'pill-skill3';
+  var trackLabel = s.track==='Numeric' ? 'Numeric' : (s.track==='Skill-4' ? '4-level skills' : (s.track==='Skill-3' ? '3-level skills' : (s.track||'—')));
+  var adm = esc(s.admissionNo);
+
+  // Date of birth: real date -> show with age; recorded-but-not-a-date -> show what is recorded + warning
+  var dobHtml, dobEmpty = false;
+  if (s.dobIso) {
+    var age = ageFromIso(s.dobIso);
+    dobHtml = esc(s.dob) + (age ? ' <span style="color:var(--ink-muted);font-weight:400">· ' + esc(age) + '</span>' : '');
+  } else if (s.dob) {
+    dobHtml = esc(s.dob) + '<div class="sd-warn">Not a valid date — please correct it (Edit).</div>';
+  } else {
+    dobHtml = 'Not recorded'; dobEmpty = true;
+  }
+
+  var actions = canManage
+    ? '<button class="btn btn-primary btn-sm" onclick="editStudent(\''+adm+'\')">Edit</button>' +
+      '<button class="btn btn-outline btn-sm" onclick="transferOne(\''+adm+'\')">Transfer</button>' +
+      '<button class="btn btn-danger btn-sm" onclick="removeOne(\''+adm+'\')">Remove</button>'
+    : '';
+
+  var html =
+    '<div class="sd-card sd-profile">' +
+      '<div class="avatar av-'+col+' avatar-lg">'+initials(s.firstName, s.lastName)+'</div>' +
+      '<div class="sd-name">'+esc(s.firstName)+' '+esc(s.lastName)+'</div>' +
+      '<div class="sd-adm" title="Click to copy" onclick="copyText(\''+adm+'\')">'+adm +
+        '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="4" y="4" width="6.5" height="6.5" rx="1"/><path d="M8 4V2.5A1 1 0 007 1.5H2.5a1 1 0 00-1 1V7a1 1 0 001 1H4"/></svg>' +
+      '</div>' +
+      '<div class="sd-pills">' +
+        '<span class="pill '+trackCls+'" style="font-size:0.72rem">'+esc(s.currentClass)+'</span>' +
+        '<span class="pill '+(s.gender==='FEMALE'?'pill-purple':'pill-blue')+'" style="font-size:0.72rem">'+esc(s.gender||'–')+'</span>' +
+        '<span class="pill pill-green" style="font-size:0.72rem">'+esc(s.status||'Active')+'</span>' +
+      '</div>' +
+      (actions ? '<div class="sd-actions sd-actions-inline">'+actions+'</div>' : '') +
+    '</div>' +
+    '<div class="sd-stack">' +
+      '<div class="sd-card">' +
+        '<div class="sd-section-title">Student</div>' +
+        '<div class="sd-fields">' +
+          detailField('First name', esc(s.firstName)) +
+          detailField('Last name', esc(s.lastName)) +
+          detailField('Date of birth', dobHtml, dobEmpty) +
+          detailField('Gender', esc(s.gender || '—'), !s.gender) +
+          detailField('Nationality', s.nationality ? esc(s.nationality) : 'Not recorded', !s.nationality) +
+          detailField('Admission number', adm) +
+        '</div>' +
+      '</div>' +
+      '<div class="sd-card">' +
+        '<div class="sd-section-title">Class</div>' +
+        '<div class="sd-fields">' +
+          detailField('Current class', esc(s.currentClass)) +
+          detailField('Assessment track', esc(trackLabel)) +
+        '</div>' +
+      '</div>' +
+      '<div class="sd-card">' +
+        '<div class="sd-section-title">Parent / guardian contact</div>' +
+        '<div class="sd-fields">' +
+          detailField('Email', s.parentEmail ? '<a href="mailto:'+esc(s.parentEmail)+'">'+esc(s.parentEmail)+'</a>' : 'Not recorded', !s.parentEmail) +
+          detailField('Parent 1', pName(s.parent1FirstName, s.parent1LastName) ? esc(pName(s.parent1FirstName, s.parent1LastName)) : 'Not recorded', !pName(s.parent1FirstName, s.parent1LastName)) +
+          detailField('Parent 1 phone', s.parentPhone ? '<a href="tel:'+esc(s.parentPhone)+'">'+esc(s.parentPhone)+'</a>' : 'Not recorded', !s.parentPhone) +
+          ((pName(s.parent2FirstName, s.parent2LastName) || s.parent2Phone) ?
+            detailField('Parent 2', pName(s.parent2FirstName, s.parent2LastName) ? esc(pName(s.parent2FirstName, s.parent2LastName)) : 'Not recorded', !pName(s.parent2FirstName, s.parent2LastName)) +
+            detailField('Parent 2 phone', s.parent2Phone ? '<a href="tel:'+esc(s.parent2Phone)+'">'+esc(s.parent2Phone)+'</a>' : 'Not recorded', !s.parent2Phone)
+            : '') +
+        '</div>' +
+      '</div>' +
+      (actions ? '<div class="sd-mobile-bar">'+actions+'</div>' : '') +
+    '</div>';
+
+  $('detailBody').innerHTML = html;
+}
+
+function copyText(t) {
+  try {
+    var ta = document.createElement('textarea');
+    ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+    showToast('Copied ' + t, 'success');
+  } catch (e) {}
+}
+
+/** After any change: reload the list, then refresh the detail page (or go back if the student left the list). */
+function refreshAfterChange(adm) {
+  afterLoad = function() {
+    if (currentDetailAdm !== null) {
+      var s = findStudent(currentDetailAdm);
+      if (s) renderDetail(s); else backToList();
+    }
+  };
+  loadStudents();
+}
+
+/* ───────────── EMAIL VALIDATION ───────────── */
+
+function runEmailValidation() {
+  var cls = getClassFilter();
+
+  var btn = $('validateBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner" style="width:14px;height:14px;border-width:2px"></div> Checking…';
+  if (isMobile()) showToast('Checking parent emails…', 'info');
+
+  google.script.run
+    .withSuccessHandler(function(result) {
+      btn.disabled = false;
+      btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 7l4 4 8-8"/></svg> Validate Emails';
+
+      emailValidationResults = {};
+      if (result && result.results) {
+        result.results.forEach(function(r) {
+          emailValidationResults[r.admissionNo] = { status: r.status, reason: r.reason };
+        });
+      }
+
+      showValidationSummary(result);
+      filterTable();
+
+      if (result.invalidCount > 0 || result.missingCount > 0) {
+        showToast(result.invalidCount + ' invalid, ' + result.missingCount + ' missing email(s) found', 'warning');
+      } else {
+        showToast('All ' + result.validCount + ' parent emails are valid', 'success');
+      }
+    })
+    .withFailureHandler(function(e) {
+      btn.disabled = false;
+      btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 7l4 4 8-8"/></svg> Validate Emails';
+      showToast(e.message || 'Email validation failed', 'error');
+    })
+    .validateStudentEmails(cls);
+}
+
+function showValidationSummary(result) {
+  var bar = $('validationSummary');
+  $('vsSummaryText').textContent = 'Email check: ' + result.totalChecked + ' student' + (result.totalChecked === 1 ? '' : 's') + ' checked';
+
+  var elInvalid = $('vsInvalid');
+  var elMissing = $('vsMissing');
+  var elValid   = $('vsValid');
+
+  if (result.invalidCount > 0) {
+    elInvalid.style.display = 'inline-flex';
+    $('vsInvalidCount').textContent = result.invalidCount;
+  } else { elInvalid.style.display = 'none'; }
+
+  if (result.missingCount > 0) {
+    elMissing.style.display = 'inline-flex';
+    $('vsMissingCount').textContent = result.missingCount;
+  } else { elMissing.style.display = 'none'; }
+
+  if (result.validCount > 0) {
+    elValid.style.display = 'inline-flex';
+    $('vsValidCount').textContent = result.validCount;
+  } else { elValid.style.display = 'none'; }
+
+  bar.style.display = 'flex';
+}
+
+function dismissValidation() {
+  $('validationSummary').style.display = 'none';
+  emailValidationResults = {};
+  filterTable();
+}
+
+/* ───────────── FILTER / SELECTION ───────────── */
+
+function filterTable() {
+  var q = getQuery();
+  var rows = sortStudents(allStudents.filter(function(s) {
+    return (s.firstName+' '+s.lastName+' '+s.admissionNo).toLowerCase().includes(q);
+  }));
+  var ticked = getSelectedAdmNos();          // keep desktop ticks when the order or search changes
+  renderTable(rows);
+  if (ticked.length) {
+    document.querySelectorAll('.row-check').forEach(function(cb) { if (ticked.indexOf(cb.value) !== -1) cb.checked = true; });
+    updateBulkBar();
+  }
+  renderCards(rows);
+  var mc = $('mCount'); if (mc) mc.textContent = rows.length + ' student' + (rows.length === 1 ? '' : 's');
+}
+
+function toggleSelectAll(master) {
+  document.querySelectorAll('.row-check').forEach(function(cb) { cb.checked = master.checked; });
+  updateBulkBar();
+}
+
+function getSelectedAdmNos() {
+  return Array.from(document.querySelectorAll('.row-check:checked')).map(function(cb) { return cb.value; });
+}
+
+function updateBulkBar() {
+  var selected = getSelectedAdmNos();
+  var bar = $('bulkBar');
+  if (selected.length > 0) {
+    bar.style.display = 'flex';
+    $('bulkCount').textContent = selected.length;
+  } else {
+    bar.style.display = 'none';
+  }
+}
+
+function clearSelection() {
+  var master = $('selectAll');
+  if (master) master.checked = false;
+  document.querySelectorAll('.row-check').forEach(function(cb) { cb.checked = false; });
+  updateBulkBar();
+  exitSelectMode();
+}
+
+/* ───────────── REMOVE / TRANSFER ───────────── */
+
+function bulkTransfer() {
+  var adms = getSelectedAdmNos();
+  if (!adms.length) return;
+  openTransferModal(adms, adms.length + ' selected student(s)', null);
+}
+
+function bulkDeactivate() {
+  var adms = getSelectedAdmNos();
+  if (!adms.length) return;
+  askRemove(adms);
+}
+
+function removeOne(adm) { askRemove([adm]); }
+
+/** Phones: in-page confirmation sheet. Desktop: the browser confirm box. */
+function askRemove(adms) {
+  if (!adms || !adms.length) return;
+  var one = adms.length === 1, s = one ? findStudent(adms[0]) : null;
+  var label = one ? (s ? s.firstName + ' ' + s.lastName : adms[0]) : adms.length + ' students';
+
+  if (isMobile()) {
+    showSheet('<div class="m-grab"></div><div class="m-confirm"><p><b>Remove ' + esc(label) + '?</b><br>' +
+      '<span style="color:var(--ink-muted)">They are deactivated, not permanently deleted, and can be restored later.</span></p>' +
+      '<div class="row"><button data-a="cancel">Cancel</button><button class="primary" data-a="confirm">Remove</button></div></div>');
+    $('mSheet').setAttribute('data-ids', adms.join(','));
+    return;
+  }
+  if (!confirm('Remove ' + label + '? They will be deactivated, not permanently deleted, and can be restored later if needed.')) return;
+  doRemove(adms);
+}
+
+function doRemove(adms) {
+  google.script.run
+    .withSuccessHandler(function(r) {
+      var n = (r && r.deactivated) || adms.length;
+      showToast(n + ' student' + (n === 1 ? '' : 's') + ' removed', 'success');
+      if (currentDetailAdm !== null) backToList();
+      clearSelection();
+      loadStudents();
+    })
+    .withFailureHandler(function(e) { showToast(e.message||'Failed','error'); })
+    .deactivateStudents(adms);
+}
+
+function transferOne(adm) {
+  var s = findStudent(adm);
+  if (!s) return;
+  openTransferModal([s.admissionNo], s.firstName + ' ' + s.lastName, s.currentClass);
+}
+
+/* ───────────── ADD / EDIT ───────────── */
+
+function pName(f, l) { return [f, l].filter(Boolean).join(' '); }
+function openAddModal() {
+  editingAdmissionNo = null;
+  editingStudent = null;
+  $('addModalTitle').textContent = 'Add Student';
+  $('addFirstName').value = '';
+  $('addLastName').value = '';
+  $('addGender').value = '';
+  $('addClass').value = getClassFilter() && myClasses.indexOf(getClassFilter()) !== -1 ? getClassFilter() : (myClass || '');
+  $('addClass').disabled = false;
+  $('addDOB').value = '';
+  $('addDOB').max = todayIso();
+  hideDobHint();
+  $('addNat').value = '';
+  $('addEmail').value = '';
+  $('addPhone').value = '';
+  $('addP1First').value = '';
+  $('addP1Last').value = '';
+  $('addP2First').value = '';
+  $('addP2Last').value = '';
+  $('addP2Phone').value = '';
+  $('addP2Box').open = false;
+  $('addSaveBtn').textContent = 'Add Student';
+  $('addResult').className = 'result-box';
+  $('addModal').classList.add('open');
+  $('addFirstName').focus();
+}
+
+function editStudent(adm) {
+  var s = findStudent(adm);
+  if (!s) { showToast('Student not found', 'error'); return; }
+  openEditModal(s);
+}
+
+function hideDobHint() {
+  var h = $('addDobHint');
+  h.style.display = 'none'; h.textContent = '';
+}
+
+function openEditModal(student) {
+  editingAdmissionNo = student.admissionNo;
+  editingStudent = student;
+  $('addModalTitle').textContent = 'Edit Student — ' + student.admissionNo;
+  $('addFirstName').value = student.firstName || '';
+  $('addLastName').value  = student.lastName || '';
+  $('addGender').value    = student.gender || '';
+  $('addClass').value     = student.currentClass || '';
+  $('addClass').disabled  = true;          // class changes go through Transfer
+  $('addDOB').max         = todayIso();
+  // The date picker only understands yyyy-mm-dd — the server now sends that in dobIso
+  $('addDOB').value       = student.dobIso || '';
+  if (!student.dobIso && student.dob) {
+    var h = $('addDobHint');
+    h.textContent = 'Recorded as “' + student.dob + '” — not a valid date. Pick the correct date, or leave as is.';
+    h.style.display = 'block';
+  } else { hideDobHint(); }
+  $('addNat').value       = student.nationality || '';
+  $('addEmail').value     = student.parentEmail || '';
+  $('addPhone').value     = student.parentPhone || '';
+  $('addP1First').value   = student.parent1FirstName || '';
+  $('addP1Last').value    = student.parent1LastName || '';
+  $('addP2First').value   = student.parent2FirstName || '';
+  $('addP2Last').value    = student.parent2LastName || '';
+  $('addP2Phone').value   = student.parent2Phone || '';
+  $('addP2Box').open      = !!(student.parent2FirstName || student.parent2LastName || student.parent2Phone);
+  $('addSaveBtn').textContent = 'Save Changes';
+  $('addResult').className = 'result-box';
+  $('addModal').classList.add('open');
+}
+
+function closeAddModal() { $('addModal').classList.remove('open'); }
+
+$('addSaveBtn').addEventListener('click', function() {
+  if (editingAdmissionNo) { saveEdit(); } else { saveStudent(); }
+});
+
+function saveStudent() {
+  var btn = $('addSaveBtn');
+  var res = $('addResult');
+  res.className = 'result-box';
+
+  var data = {
+    firstName:   $('addFirstName').value.trim(),
+    lastName:    $('addLastName').value.trim(),
+    gender:      $('addGender').value,
+    currentClass:$('addClass').value,
+    dob:         $('addDOB').value,
+    nationality: $('addNat').value.trim(),
+    parentEmail: $('addEmail').value.trim(),
+    parentPhone: $('addPhone').value.trim(),
+    parent1FirstName: $('addP1First').value.trim(),
+    parent1LastName: $('addP1Last').value.trim(),
+    parent2FirstName: $('addP2First').value.trim(),
+    parent2LastName: $('addP2Last').value.trim(),
+    parent2Phone: $('addP2Phone').value.trim()
+  };
+
+  if (!data.firstName){ res.className='result-box error'; res.style.display='block'; res.textContent='First name is required.'; return; }
+  if (!data.lastName) { res.className='result-box error'; res.style.display='block'; res.textContent='Last name is required.'; return; }
+  if (!data.gender)   { res.className='result-box error'; res.style.display='block'; res.textContent='Gender is required.'; return; }
+  if (!data.currentClass){ res.className='result-box error'; res.style.display='block'; res.textContent='Class is required.'; return; }
+
+  btn.disabled = true; btn.textContent = 'Adding…';
+
+  google.script.run
+    .withSuccessHandler(function(r) {
+      btn.disabled = false; btn.textContent = 'Add Student';
+      res.className = 'result-box success'; res.style.display = 'block';
+      res.textContent = 'Student added! Admission: ' + r.admissionNo;
+      showToast(data.firstName + ' added successfully', 'success');
+      setTimeout(function(){ closeAddModal(); loadStudents(); }, 1000);
+    })
+    .withFailureHandler(function(e) {
+      btn.disabled = false; btn.textContent = 'Add Student';
+      res.className = 'result-box error'; res.style.display = 'block';
+      res.textContent = e.message || 'Failed to add student.';
+    })
+    .addStudentV2(data);
+}
+
+function saveEdit() {
+  var btn = $('addSaveBtn');
+  var res = $('addResult');
+  res.className = 'result-box';
+
+  var updates = {
+    firstName:   $('addFirstName').value.trim(),
+    lastName:    $('addLastName').value.trim(),
+    gender:      $('addGender').value,
+    nationality: $('addNat').value.trim(),
+    parentEmail: $('addEmail').value.trim(),
+    parentPhone: $('addPhone').value.trim(),
+    parent1FirstName: $('addP1First').value.trim(),
+    parent1LastName: $('addP1Last').value.trim(),
+    parent2FirstName: $('addP2First').value.trim(),
+    parent2LastName: $('addP2Last').value.trim(),
+    parent2Phone: $('addP2Phone').value.trim()
+  };
+
+  // Only send the date of birth if the teacher actually changed it —
+  // otherwise the recorded value is left exactly as it is.
+  var dobNow = $('addDOB').value;
+  var dobWas = (editingStudent && editingStudent.dobIso) || '';
+  if (dobNow !== dobWas) updates.dob = dobNow;
+
+  if (!updates.firstName) { res.className='result-box error'; res.style.display='block'; res.textContent='First name is required.'; return; }
+
+  btn.disabled = true; btn.textContent = 'Saving…';
+
+  var savedAdm = editingAdmissionNo;
+  google.script.run
+    .withSuccessHandler(function() {
+      btn.disabled = false; btn.textContent = 'Save Changes';
+      showToast('Student updated', 'success');
+      closeAddModal();
+      refreshAfterChange(savedAdm);
+    })
+    .withFailureHandler(function(e) {
+      btn.disabled = false; btn.textContent = 'Save Changes';
+      res.className = 'result-box error'; res.style.display = 'block';
+      res.textContent = e.message || 'Failed to save.';
+    })
+    .updateStudentV2(savedAdm, updates);
+}
+
+/* ───────────── TRANSFER ───────────── */
+
+function openTransferModal(admissionNos, displayName, currentClassToExclude) {
+  transferAdms = admissionNos;
+
+  $('transferName').textContent = displayName;
+  $('transferFrom').textContent = currentClassToExclude || 'Various classes';
+
+  var sel = $('transferToClass');
+  sel.innerHTML = '<option value="">Select destination…</option>';
+  allClasses.forEach(function(c) {
+    if (c !== currentClassToExclude) sel.add(new Option(c, c));
+  });
+
+  $('transferReason').value = '';
+  $('transferResult').className = 'result-box';
+  $('transferModal').classList.add('open');
+}
+
+function closeTransferModal() { $('transferModal').classList.remove('open'); }
+
+$('transferSaveBtn').addEventListener('click', doTransfer);
+
+function doTransfer() {
+  var btn = $('transferSaveBtn');
+  var res = $('transferResult');
+  var toClass = $('transferToClass').value;
+  var reason  = $('transferReason').value.trim();
+
+  if (!toClass) { res.className='result-box error'; res.style.display='block'; res.textContent='Please select a destination class.'; return; }
+
+  btn.disabled = true; btn.textContent = 'Transferring…';
+
+  function afterTransfer(count) {
+    btn.disabled = false; btn.textContent = 'Transfer';
+    showToast((count||transferAdms.length) + ' student(s) transferred to ' + toClass, 'success');
+    closeTransferModal();
+    clearSelection();
+    refreshAfterChange();
+  }
+  function onTransferError(e) {
+    btn.disabled = false; btn.textContent = 'Transfer';
+    res.className = 'result-box error'; res.style.display = 'block';
+    res.textContent = e.message || 'Transfer failed.';
+  }
+
+  if (transferAdms.length === 1) {
+    google.script.run.withSuccessHandler(function(){ afterTransfer(1); }).withFailureHandler(onTransferError).transferStudent(transferAdms[0], toClass, reason);
+  } else {
+    google.script.run.withSuccessHandler(function(r){ afterTransfer(r.transferred); }).withFailureHandler(onTransferError).transferStudents(transferAdms, toClass, reason);
+  }
+}
+
+/* ───────────── EXPORT ───────────── */
+
+function exportCSV() {
+  if (!allStudents.length){ showToast('No students to export','info'); return; }
+  var header = 'Admission No,First Name,Last Name,DOB,Gender,Nationality,Parent Email,Parent 1 First Name,Parent 1 Last Name,Parent 1 Phone,Parent 2 First Name,Parent 2 Last Name,Parent 2 Phone,Class,Track\n';
+  var rows = sortStudents(allStudents).map(function(s) {
+    return [s.admissionNo,s.firstName,s.lastName,s.dob,s.gender,s.nationality,s.parentEmail,s.parent1FirstName,s.parent1LastName,s.parentPhone,s.parent2FirstName,s.parent2LastName,s.parent2Phone,s.currentClass,s.track]
+      .map(function(v){ return '"'+String(v||'').replace(/"/g,'""')+'"'; }).join(',');
+  });
+  var blob = new Blob([header+rows.join('\n')], {type:'text/csv'});
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'AMIS_Students_'+new Date().toISOString().slice(0,10)+'.csv';
+  a.click();
+}
+
+syncSortUi();
+syncMobileChrome();
+loadStudents();
+</script>
+</body>
+</html>
