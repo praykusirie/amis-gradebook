@@ -394,7 +394,7 @@ function mergeNumericReportCard_(body, student, allScores, cpaRatings, className
     var avgCol = 2 + 3 * 14 + subjIdx * 2;
     var avgGradeCol = avgCol + 1;
     body.replaceText('<<' + columnLetter_(avgCol) + '>>', avg !== null ? String(Math.round(avg)) : '');
-    body.replaceText('<<' + columnLetter_(avgGradeCol) + '>>', avg !== null ? scoreToGrade_(avg) : '');
+    body.replaceText('<<' + columnLetter_(avgGradeCol) + '>>', avg !== null ? scoreToGrade_(Math.round(avg)) : '');   // grade from the number printed, so 79.7 shows 80 = A
   }
 
   // Overall average
@@ -406,7 +406,7 @@ function mergeNumericReportCard_(body, student, allScores, cpaRatings, className
   }
   var overallAvg = averageScores_(endtermScores);
   body.replaceText('<<BG>>', overallAvg !== null ? String(Math.round(overallAvg)) : '');
-  body.replaceText('<<BH>>', overallAvg !== null ? scoreToGrade_(overallAvg) : '');
+  body.replaceText('<<BH>>', overallAvg !== null ? scoreToGrade_(Math.round(overallAvg)) : '');
 
   // CPA ratings — per-criterion lookup
   // CRITERION column stores 'Subject|FullName' (e.g. 'Music|Rhythm & Timing')
