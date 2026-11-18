@@ -50,6 +50,9 @@
     </div>
   </div>
 
+  <!-- Marks tracker (who is still missing marks / ratings) -->
+  <div id="marksTracker"></div>
+
   <!-- Class grid -->
   <div class="section-label">All Classes</div>
   <div class="card-grid" id="classGrid">
@@ -96,6 +99,8 @@
     <div class="loading-state"><div class="spinner"></div></div>
   </div>
 
+  <div id="marksTracker"></div>
+  <div id="classTop5"></div>
   <div id="topStudentsSection"></div>
 
   <div class="section-label">What would you like to do?</div>
@@ -144,6 +149,7 @@
     <div id="assignmentList"><div class="loading-state"><div class="spinner"></div></div></div>
   </div>
 
+  <div id="marksTracker"></div>
   <div id="topStudentsSection"></div>
   <script>DASHBOARD_MODE = 'generic';</script>
 
@@ -152,6 +158,7 @@
   <?!= include('shell_close'); ?>
 </div>
 
+<script>var BASE_URL = '<?= shellData.baseUrl ?>';</script>
 <script>
 // DASHBOARD_MODE is set by an inline <script> tag inside whichever
 // server-side branch above actually rendered — it is physically part
@@ -162,6 +169,9 @@ switch (DASHBOARD_MODE) {
   case 'homeroom': loadHomeroomDashboard(); break;
   default:         loadSubjectTeacherDashboard();
 }
+
+loadMarksTracker();
+if (DASHBOARD_MODE === 'homeroom') loadClassTop5();
 
 function loadAdminDashboard() {
   google.script.run
@@ -309,6 +319,227 @@ function renderTopStudents(groups) {
 
   html += '</div>';
   section.innerHTML = html;
+}
+
+// ═══════════════════════════════════════════════════════════
+//  MARKS TRACKER  (who is still missing marks / ratings)
+// ═══════════════════════════════════════════════════════════
+var TRACKER = null, CELLS = [];
+
+function escA(s) { return esc(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+
+function loadMarksTracker() {
+  var box = document.getElementById('marksTracker');
+  if (!box) return;
+  box.innerHTML = '<div class="section-label">Marks to complete</div><div class="card"><div class="loading-state"><div class="spinner"></div> Checking marks…</div></div>';
+  google.script.run
+    .withSuccessHandler(function (d) { TRACKER = d; renderMarksTracker(); })
+    .withFailureHandler(function () { box.innerHTML = ''; })   // a bonus widget: never block the dashboard
+    .getMarksTracker();
+}
+
+function pageFor_(kind) { return kind === 'Marks' ? 'grade_numeric' : kind === 'CPA' ? 'grade_cpa' : 'grade_skill'; }
+
+function badge_(i) {
+  var txt, cls;
+  if (i.state === 'complete') { txt = '✓ ' + esc(i.assessment) + ' done'; cls = 'pill-green'; }
+  else if (i.state === 'notstarted') { txt = '✗ ' + esc(i.assessment) + ' not started'; cls = 'pill-red'; }
+  else { txt = '! ' + esc(i.assessment) + ' ' + i.missingCount + ' missing'; cls = 'pill-amber'; }
+  return '<span class="pill ' + cls + '" style="margin:2px 4px 2px 0">' + txt + '</span>';
+}
+
+function renderMarksTracker() {
+  var d = TRACKER, box = document.getElementById('marksTracker');
+  if (!d || !box) return;
+  if (d.role === 'admin') { renderTrackerAdmin(d, box); return; }
+
+  var groups = {}, order = [];
+  d.mine.forEach(function (i) {
+    var k = i.className + '|' + i.kind + '|' + i.subject;
+    if (!groups[k]) { groups[k] = { className: i.className, kind: i.kind, subject: i.subject, items: [] }; order.push(k); }
+    groups[k].items.push(i);
+  });
+  var list = order.map(function (k) { return groups[k]; });
+  list.forEach(function (g) { g.open = g.items.filter(function (i) { return i.state !== 'complete'; }).length; });
+  list.sort(function (a, b) { return (b.open > 0) - (a.open > 0) || (a.className < b.className ? -1 : 1); });
+  var pending = list.filter(function (g) { return g.open > 0; }).length;
+
+  var h = '<div class="section-label">Marks to complete · ' + esc(d.term) + '</div><div class="card">';
+  if (!list.length) {
+    h += '<div class="empty-state"><p>No subjects are assigned to you yet.</p></div>';
+  } else {
+    h += '<div role="status" style="font-size:0.84rem;margin-bottom:10px;font-weight:600;color:' + (pending ? 'var(--amber)' : 'var(--green)') + '">' +
+      (pending ? pending + ' of ' + list.length + ' still need marks' : 'All done. Everything assigned to you is complete ✓') + '</div>';
+    list.forEach(function (g, idx) {
+      var details = g.items.filter(function (i) { return i.state !== 'complete'; }).map(function (i) {
+        return '<div style="font-size:0.76rem;color:var(--ink-muted);margin:2px 0"><b>' + esc(i.assessment) + ':</b> ' + esc(i.missing.join(', ')) + '</div>';
+      }).join('');
+      h += '<div style="padding:10px 0;' + (idx ? 'border-top:1px solid var(--rule)' : '') + '">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
+          '<div style="font-size:0.88rem;font-weight:600">' + esc(g.className) + ' · ' + esc(g.subject) + '</div>' +
+          (g.open ? '<a class="btn btn-outline btn-sm" target="_top" href="' + BASE_URL + '?page=' + pageFor_(g.kind) + '">Enter marks</a>' : '') +
+        '</div><div style="margin-top:4px">' + g.items.map(badge_).join('') + '</div>' +
+        (details ? '<details style="margin-top:4px"><summary style="font-size:0.76rem;cursor:pointer;color:var(--ink-muted)">Who is missing</summary>' + details + '</details>' : '') +
+      '</div>';
+    });
+  }
+  h += '</div>';
+
+  // homeroom: the whole class at a glance
+  if (d.role === 'homeroom') {
+    var ci = d.classItems.concat(d.mine.filter(function (i) { return d.myClasses.indexOf(i.className) !== -1; }));
+    h += renderClassGrid_(ci, d.myClasses);
+  }
+  box.innerHTML = h;
+}
+
+function renderClassGrid_(items, classes) {
+  if (!items.length) return '';
+  var h = '<div class="section-label">Your class: who is holding up the reports</div><div class="card" style="overflow-x:auto">';
+  classes.forEach(function (c) {
+    var rows = {}, order = [], asm = [];
+    items.filter(function (i) { return i.className === c; }).forEach(function (i) {
+      var k = i.subject;
+      if (!rows[k]) { rows[k] = { subject: k, teachers: i.teacherNames, cells: {} }; order.push(k); }
+      rows[k].cells[i.assessment] = i;
+      if (asm.indexOf(i.assessment) === -1) asm.push(i.assessment);
+    });
+    if (!order.length) return;
+    h += '<div style="font-weight:700;margin:4px 0 6px">' + esc(c) + '</div>' +
+      '<table style="width:100%;border-collapse:collapse;font-size:0.8rem;margin-bottom:12px"><thead><tr><th style="text-align:left;padding:5px">Subject</th><th style="text-align:left;padding:5px">Teacher</th>' +
+      asm.map(function (a) { return '<th style="padding:5px">' + esc(a) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    order.forEach(function (k) {
+      var r = rows[k];
+      h += '<tr style="border-top:1px solid var(--rule)"><td style="padding:5px">' + esc(r.subject) + '</td><td style="padding:5px;color:var(--ink-muted)">' + esc(r.teachers.join(', ') || 'No teacher assigned') + '</td>' +
+        asm.map(function (a) {
+          var i = r.cells[a];
+          if (!i) return '<td style="padding:5px;text-align:center">–</td>';
+          var col = i.state === 'complete' ? 'var(--green)' : i.state === 'notstarted' ? 'var(--brand)' : 'var(--amber)';
+          var icon = i.state === 'complete' ? '✓ ' : i.state === 'notstarted' ? '✗ ' : '! ';
+          return '<td style="padding:5px;text-align:center;font-weight:600;color:' + col + '" title="' + escA(i.missing.join(', ')) + '">' + icon + i.entered + '/' + i.expected + '</td>';
+        }).join('') + '</tr>';
+    });
+    h += '</tbody></table>';
+  });
+  return h + '</div>';
+}
+
+// ── ADMIN MATRIX ────────────────────────────────────────────
+function renderTrackerAdmin(d, box) {
+  var subjects = ['Mathematics', 'English', 'Science', 'Global Perspectives', 'Computing', 'French', 'Swahili', 'Ratings'];
+  var byClass = {}, classOrder = [];
+  d.items.forEach(function (i) {
+    if (!byClass[i.className]) { byClass[i.className] = {}; classOrder.push(i.className); }
+    var col = i.kind === 'Marks' ? i.subject : 'Ratings';
+    (byClass[i.className][col] = byClass[i.className][col] || []).push(i);
+  });
+  classOrder.sort();
+  CELLS = [];
+  var totalMissing = 0, openItems = 0, noTeacher = 0;
+  d.items.forEach(function (i) { if (i.state !== 'complete') { openItems++; totalMissing += i.missingCount; if (!i.teacherEmails.length) noTeacher++; } });
+
+  var h = '<div class="section-label">Marks tracker · ' + esc(d.term) + ' · due: ' + esc(d.due.join(', ')) + '</div><div class="card">' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">' +
+    '<div role="status" style="font-size:0.86rem;font-weight:600;color:' + (openItems ? 'var(--amber)' : 'var(--green)') + '">' +
+      (openItems ? openItems + ' class/subject entries incomplete · ' + totalMissing + ' missing' + (noTeacher ? ' · ' + noTeacher + ' with no teacher assigned' : '') : 'Everything due is complete ✓') + '</div>' +
+    '<button class="btn btn-primary btn-sm" onclick="remindTeachers()"' + (openItems ? '' : ' disabled') + '>Remind teachers by email</button></div>' +
+    '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:0.78rem"><thead><tr><th style="text-align:left;padding:6px">Class</th>' +
+    subjects.map(function (s) { return '<th style="padding:6px">' + esc(s === 'Global Perspectives' ? 'Global Persp.' : s) + '</th>'; }).join('') +
+    '</tr></thead><tbody>';
+  classOrder.forEach(function (c) {
+    h += '<tr style="border-top:1px solid var(--rule)"><td style="padding:6px;font-weight:600">' + esc(c) + '</td>';
+    subjects.forEach(function (s) {
+      var its = byClass[c][s];
+      if (!its) { h += '<td style="padding:6px;text-align:center;color:var(--ink-faint)">–</td>'; return; }
+      var miss = 0, ns = false;
+      its.forEach(function (i) { miss += i.missingCount; if (i.state === 'notstarted') ns = true; });
+      var idx = CELLS.push({ className: c, subject: s, items: its }) - 1;
+      var txt = miss === 0 ? '✓' : (ns ? '✗ ' : '! ') + miss;
+      var col = miss === 0 ? 'var(--green)' : ns ? 'var(--brand)' : 'var(--amber)';
+      h += '<td style="padding:4px;text-align:center"><button type="button" onclick="openTrackerCell(' + idx + ')" aria-label="' + escA(c + ' ' + s + ': ' + (miss ? miss + ' missing' : 'complete')) + '" style="background:none;border:1px solid var(--rule);border-radius:6px;padding:3px 8px;cursor:pointer;font-weight:700;color:' + col + '">' + txt + '</button></td>';
+    });
+    h += '</tr>';
+  });
+  h += '</tbody></table></div><div style="font-size:0.72rem;color:var(--ink-muted);margin-top:8px">✓ complete · ! some missing · ✗ nothing entered yet. Click a cell for names and the teacher.' +
+    (d.exempt.length ? ' ' + d.exempt.length + ' item(s) are marked "not applicable" (click a cell to see).' : '') + '</div></div>';
+  box.innerHTML = h;
+}
+
+function openTrackerCell(idx) {
+  var cell = CELLS[idx];
+  var h = '';
+  cell.items.forEach(function (i) {
+    h += '<div style="padding:8px 0;border-top:1px solid var(--rule)">' +
+      '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><div><b>' + esc(i.subject) + ' · ' + esc(i.assessment) + '</b> ' + badge_(i) + '</div>' +
+      '<button class="btn btn-ghost btn-sm" onclick="markNotApplicable(\'' + escA(i.className) + '\',\'' + escA(i.subject) + '\',\'' + escA(i.assessment) + '\')">Not applicable</button></div>' +
+      '<div style="font-size:0.78rem;color:var(--ink-muted)">Teacher: ' + esc(i.teacherNames.join(', ') || 'none assigned') + ' · ' + i.entered + ' of ' + i.expected + ' entered</div>' +
+      (i.missing.length ? '<div style="font-size:0.78rem;margin-top:3px">Missing: ' + esc(i.missing.join(', ')) + '</div>' : '') + '</div>';
+  });
+  var m = openModal({ title: cell.className + ' · ' + cell.subject, bodyHtml: h, maxWidth: 560 });
+  m.setButtons([{ text: 'Close', primary: true, focus: true }]);
+}
+
+async function markNotApplicable(className, subject, assessment) {
+  var ok = await askConfirm({ title: 'Not applicable', message: className + ' · ' + subject + ' · ' + assessment + '\n\nThere is no such assessment for this class, so stop counting it as missing? You can undo this in the Tracker_Exemptions tab.', confirmText: 'Mark not applicable' });
+  if (!ok) return;
+  google.script.run
+    .withSuccessHandler(function () { showToast('Marked as not applicable', 'success'); loadMarksTracker(); })
+    .withFailureHandler(function (e) { showToast(e.message || String(e), 'error'); })
+    .setMarksNotApplicable(className, subject, assessment, true);
+}
+
+async function remindTeachers() {
+  var pv;
+  try { pv = await new Promise(function (res, rej) { google.script.run.withSuccessHandler(res).withFailureHandler(rej).previewMarksReminders(); }); }
+  catch (e) { showToast(e.message || String(e), 'error'); return; }
+  if (!pv.teachers.length) { showAlertBox_('Nobody to remind', 'Every incomplete entry has no teacher assigned, or nothing is incomplete.'); return; }
+  var msg = 'Email ' + pv.teachers.length + ' teacher(s) the marks they still owe?\n\n' +
+    pv.teachers.slice(0, 15).map(function (t) { return '• ' + t.name + ' (' + t.items + ' item' + (t.items > 1 ? 's' : '') + ')'; }).join('\n') +
+    (pv.teachers.length > 15 ? '\n…and ' + (pv.teachers.length - 15) + ' more' : '') +
+    (pv.noTeacher.length ? '\n\nNo teacher assigned, cannot remind: ' + pv.noTeacher.length + ' item(s).' : '') +
+    '\n\nSent from your own account. Your remaining daily limit: ' + pv.remainingQuota + '.';
+  if (!(await askConfirm({ title: 'Remind teachers', message: msg, confirmText: 'Send ' + pv.teachers.length + ' email(s)' }))) return;
+  var m = openModal({ title: 'Sending reminders…', bodyHtml: 'Please wait.', dismissible: false });
+  google.script.run
+    .withSuccessHandler(function (r) {
+      m.close();
+      showAlertBox_(r.failed.length ? 'Sent with problems' : 'Reminders sent', r.sent + ' sent' + (r.failed.length ? ', ' + r.failed.length + ' failed:\n' + r.failed.join('\n') : '.'));
+    })
+    .withFailureHandler(function (e) { m.close(); showToast(e.message || String(e), 'error'); })
+    .sendMarksReminders();
+}
+
+function showAlertBox_(title, text) {
+  var m = openModal({ title: title, bodyHtml: '<div style="white-space:pre-wrap">' + esc(text) + '</div>' });
+  m.setButtons([{ text: 'OK', primary: true, focus: true }]);
+}
+
+// ── HOMEROOM: TOP 5 OF EVERY SUBJECT IN THE CLASS ───────────
+function loadClassTop5() {
+  google.script.run
+    .withSuccessHandler(renderClassTop5)
+    .withFailureHandler(function () {})
+    .getClassTop5BySubject();
+}
+
+function renderClassTop5(d) {
+  var box = document.getElementById('classTop5');
+  if (!box || !d || !d.subjects || !d.subjects.length) return;
+  var h = '<div class="section-label">Top 5 in every subject · ' + esc(d.className) + ' · average of the assessments so far</div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px">';
+  d.subjects.forEach(function (g) {
+    h += '<div class="card"><div style="font-size:0.86rem;font-weight:700;margin-bottom:8px">' + esc(g.subjectName) + '</div>';
+    if (!g.topStudents.length) h += '<div style="font-size:0.78rem;color:var(--ink-muted)">No marks yet</div>';
+    g.topStudents.forEach(function (s, i) {
+      var rankCls = i === 0 ? 'rank-1' : i === 1 ? 'rank-2' : i === 2 ? 'rank-3' : 'rank-n';
+      h += '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;' + (i ? 'border-top:1px solid var(--rule)' : '') + '">' +
+        '<div class="rank-badge ' + rankCls + '" style="width:22px;height:22px;font-size:0.68rem;flex-shrink:0">' + (i + 1) + '</div>' +
+        '<div style="flex:1;font-size:0.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="' + escA(s.name) + '">' + esc(s.name) + '</div>' +
+        '<div style="font-size:0.82rem;font-weight:700;color:var(--green)" title="' + s.assessments + ' assessment(s)">' + s.average.toFixed(1) + '</div></div>';
+    });
+    h += '</div>';
+  });
+  box.innerHTML = h + '</div>';
 }
 
 // ── HELPERS ─────────────────────────────────────────────────
