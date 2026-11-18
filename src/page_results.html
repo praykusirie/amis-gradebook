@@ -181,9 +181,10 @@
 // google.script.run turns null into undefined, so "no value" is tested with isNum / == null.
 function isNum(v) { return v !== null && v !== undefined && v !== '' && !isNaN(v); }
 function esc(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-function f1(v) { return Number(v).toFixed(1); }
-function band(v) { return !isNum(v) ? 'none' : v >= 70 ? 'good' : v >= 50 ? 'mid' : 'low'; }
-function gradeOf(v) { return !isNum(v) ? '–' : v >= 90 ? 'A*' : v >= 80 ? 'A' : v >= 70 ? 'B' : v >= 60 ? 'C' : v >= 50 ? 'D' : v >= 40 ? 'E' : 'U'; }
+// Averages are shown as whole numbers, and the grade always follows the number shown (79.7 -> 80 -> A).
+function f1(v) { return String(Math.round(Number(v))); }
+function band(v) { if (!isNum(v)) return 'none'; v = Math.round(v); return v >= 70 ? 'good' : v >= 50 ? 'mid' : 'low'; }
+function gradeOf(v) { if (!isNum(v)) return '–'; v = Math.round(v); return v >= 90 ? 'A*' : v >= 80 ? 'A' : v >= 70 ? 'B' : v >= 60 ? 'C' : v >= 50 ? 'D' : v >= 40 ? 'E' : 'U'; }
 function toast(m, t) { if (typeof showToast === 'function') showToast(m, t || 'info'); }
 
 var R = null;                       // { kind:'numeric'|'skill', meta, ... } view model of the class on screen

@@ -359,7 +359,9 @@ function generateReportCardsForClass(className, homeroomComments, startIndex, on
     batchStart: start,
     batchEnd: start + chunk.length,
     failed: failedStudents,
-    skippedSent: skippedSent
+    skippedSent: skippedSent,
+    marksUsed: (onlyAdmissionNo && classInfo.track === 'Numeric' && chunk.length)
+      ? marksUsedSummary_(allNumericScores, chunk[0].admissionNo) : null
   };
 }
 
@@ -467,6 +469,17 @@ function mergeSkillReportCard_(body, student, allRatings, track) {
 
 
 // ───── DATA LOADERS (batch, once per generation run) ────────
+
+/** What a regenerated report was built from (read straight from the marks sheet), so it can be checked. */
+function marksUsedSummary_(allScores, admNo) {
+  var types = ['Monthly', 'Midterm', 'Endterm'];
+  return REPORT_SUBJECT_ORDER.map(function (subj) {
+    var sc = types.map(function (t) { return getSubjectResultForSlot_(allScores, admNo, subj, t); });
+    var avg = averageScores_(sc);
+    return { subject: subj, monthly: String(sc[0]), midterm: String(sc[1]), endterm: String(sc[2]),
+             average: avg === null ? '' : String(Math.round(avg)), grade: avg === null ? '' : scoreToGrade_(Math.round(avg)) };
+  });
+}
 
 function loadNumericScoreRowsForClass_(className, year, term) {
   var td = readTabData_(TAB.SCORES_NUMERIC);

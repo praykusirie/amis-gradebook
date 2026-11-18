@@ -132,7 +132,7 @@ function getNumericResultsSummary_(className, classInfo, term, year) {
         midterm: midterm !== undefined ? midterm : null,
         endterm: endterm !== undefined ? endterm : null,
         average: avg,
-        grade:   avg !== null ? scoreToGrade_(avg) : '—',
+        grade:   avg !== null ? scoreToGrade_(Math.round(avg)) : '—',
         partial: partial
       };
 
@@ -147,7 +147,7 @@ function getNumericResultsSummary_(className, classInfo, term, year) {
       admissionNo: s.admissionNo, firstName: s.firstName, lastName: s.lastName,
       subjectResults: subjectResults,
       overallAverage: overallAvg !== null ? parseFloat(overallAvg.toFixed(2)) : null,
-      overallGrade: overallAvg !== null ? scoreToGrade_(overallAvg) : '—',
+      overallGrade: overallAvg !== null ? scoreToGrade_(Math.round(overallAvg)) : '—',
       hasAnyScore: hasAnyScore,
       position: null
     };

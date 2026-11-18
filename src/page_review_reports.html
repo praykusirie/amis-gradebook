@@ -665,6 +665,13 @@ async function regenerateOne(admissionNo) {
       m.close();
       if (r.failed && r.failed.length) showToast('Failed: ' + r.failed.join(' | '), 'error');
       else showToast('Regenerated. Approve it, then send.', 'success');
+      if (r.marksUsed) {
+        var tb = '<div style="margin-bottom:8px">Rebuilt from the marks currently in the sheet for <b>' + esc(rep.studentName) + '</b>. Approve it, then send.</div>' +
+          '<table style="width:100%;border-collapse:collapse;font-size:.85rem"><tr><th style="text-align:left;padding:4px">Subject</th><th>Monthly</th><th>Mid</th><th>End</th><th>Avg</th><th>Grade</th></tr>' +
+          r.marksUsed.map(function(x) { return '<tr style="border-top:1px solid var(--rule,#ddd);text-align:center"><td style="text-align:left;padding:4px">' + esc(x.subject) + '</td><td>' + esc(x.monthly || '–') + '</td><td>' + esc(x.midterm || '–') + '</td><td>' + esc(x.endterm || '–') + '</td><td><b>' + esc(x.average || '–') + '</b></td><td><b>' + esc(x.grade || '–') + '</b></td></tr>'; }).join('') + '</table>';
+        var mm = openModal({ title: 'Report regenerated', bodyHtml: tb, maxWidth: 560 });
+        mm.setButtons([{ text: 'Close', primary: true, focus: true }]);
+      }
       loadQueue();
     })
     .withFailureHandler(function(e) { m.close(); showToast(e.message || String(e), 'error'); })
