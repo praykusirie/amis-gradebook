@@ -195,6 +195,7 @@ function renderGrid() {
         '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 7l4 4 6-7"/></svg>' +
         ' Approve all ' + totalPending + ' pending</button>';
     }
+    html += '<button class="btn btn-outline btn-sm" onclick="regenerateEverything()">Regenerate all ' + ALL_REPORTS.length + '</button>';
     if (totalApproved > 0) {
       html += '<button class="btn btn-outline btn-sm" style="color:var(--green);border-color:var(--green)" onclick="sendAll()">' +
         '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 7l12-5-5 12-2-5z"/></svg>' +
@@ -278,6 +279,8 @@ function renderDetail(key) {
       '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 7l4 4 6-7"/></svg>' +
       ' Approve all ' + pending + '</button>';
   }
+  html += '<button class="btn btn-outline btn-sm" id="regenSelBtn" disabled onclick="regenerateSelected()">Regenerate selected (0)</button>';
+  html += '<button class="btn btn-outline btn-sm" onclick="regenerateMany(' + escAttr(JSON.stringify(g.reports.map(function(r){return r.admissionNo;}))).replace(/"/g,'&quot;') + ')">Regenerate all ' + g.reports.length + '</button>';
   if (approved > 0) {
     var approvedAdms = JSON.stringify(g.reports.filter(function(r){return r.status==='Approved' && !r.onHold;}).map(function(r){return r.admissionNo;}));
     html += '<button class="btn btn-outline btn-sm" style="color:var(--green);border-color:var(--green)" id="send-btn-' + gid + '" ' +
@@ -304,7 +307,7 @@ function renderDetail(key) {
 
   // ── STUDENT TABLE ──
   html += '<div class="table-wrap"><table><thead><tr>' +
-    '<th>Student</th><th>Status</th><th>Generated</th><th></th>' +
+    '<th style="width:28px"><input type="checkbox" id="selAll-' + gid + '" aria-label="Select all in this class" onchange="toggleSelAll(this)"></th><th>Student</th><th>Status</th><th>Generated</th><th></th>' +
   '</tr></thead><tbody>';
 
   g.reports.forEach(function(r) {
@@ -320,6 +323,7 @@ function renderDetail(key) {
     var initStr = initials(parts[0], parts[parts.length - 1]);
 
     html += '<tr id="row-' + gid + '-' + r.admissionNo + '">' +
+      '<td><input type="checkbox" class="sel-chk" data-adm="' + esc(r.admissionNo) + '" aria-label="Select ' + esc(r.studentName) + '" onchange="updateSelCount()"></td>' +
       '<td class="primary"><div class="student-cell">' +
         '<div class="avatar av-' + col + '" style="width:28px;height:28px;font-size:0.65rem">' + initStr + '</div>' +
         '<div><span>' + esc(r.studentName) + '</span>' +
@@ -676,6 +680,85 @@ async function regenerateOne(admissionNo) {
     })
     .withFailureHandler(function(e) { m.close(); showToast(e.message || String(e), 'error'); })
     .generateReportCardsForClass(rep.className, '', 0, admissionNo);
+}
+
+/* ── Regenerate many (selected, one class, or everything) ── */
+function toggleSelAll(box) {
+  document.querySelectorAll('.sel-chk').forEach(function(c) { c.checked = box.checked; });
+  updateSelCount();
+}
+function selectedAdms_() {
+  var a = [];
+  document.querySelectorAll('.sel-chk:checked').forEach(function(c) { a.push(c.getAttribute('data-adm')); });
+  return a;
+}
+function updateSelCount() {
+  var n = selectedAdms_().length, b = document.getElementById('regenSelBtn');
+  if (b) { b.textContent = 'Regenerate selected (' + n + ')'; b.disabled = n === 0; }
+}
+function regenerateSelected() { regenerateMany(selectedAdms_()); }
+function regenerateEverything() { regenerateMany(ALL_REPORTS.map(function(r) { return r.admissionNo; })); }
+
+function genChunkPromise_(cls, adms, start) {
+  return new Promise(function(res, rej) {
+    google.script.run.withSuccessHandler(res).withFailureHandler(rej).generateReportCardsForClass(cls, '', start, adms);
+  });
+}
+
+async function regenerateMany(adms) {
+  if (!adms || !adms.length) return;
+  var byClass = {}, order = [], sentN = 0, info = {};
+  ALL_REPORTS.forEach(function(r) { info[r.admissionNo] = r; });
+  adms.forEach(function(a) {
+    var r = info[a]; if (!r) return;
+    if (!byClass[r.className]) { byClass[r.className] = []; order.push(r.className); }
+    byClass[r.className].push(a);
+    if (r.status === 'Sent') sentN++;
+  });
+  var total = 0; order.forEach(function(c) { total += byClass[c].length; });
+  if (!total) return;
+  var msg = 'Regenerate ' + total + ' report card(s) in ' + order.length + ' class(es)?\n\nEach PDF is rebuilt from the current names, marks and remarks and replaces the old one. They go back to "Pending" and must be approved again.';
+  if (sentN) msg += '\n\n' + sentN + ' of them were ALREADY SENT. Nothing is emailed until you approve and press Send again.';
+  msg += '\n\nThis takes about a second or two per student. Keep this page open.';
+  if (!(await askConfirm({ title: 'Regenerate report cards', message: msg, confirmText: 'Regenerate ' + total, danger: sentN > 0 }))) return;
+
+  var done = 0, failed = [], finished = false;
+  var m = openModal({ title: 'Regenerating report cards', maxWidth: 560, dismissible: false });
+  function render() {
+    var pct = Math.min(100, Math.round((done + failed.length) / total * 100));
+    var h = '<div style="font-weight:600;margin-bottom:8px">' + (finished ? 'Finished' : 'Working… keep this page open') + '</div>' +
+      '<div style="height:10px;background:rgba(128,128,128,.2);border-radius:6px;overflow:hidden;margin-bottom:10px"><div style="height:100%;width:' + pct + '%;background:' + (failed.length ? '#e37400' : '#1e8e3e') + '"></div></div>' +
+      '<div style="display:flex;gap:8px;margin-bottom:10px">' + sendTile_('Total', total) + sendTile_('Done', done, '#1e8e3e') + sendTile_('Failed', failed.length, failed.length ? '#c5221f' : '') + sendTile_('Remaining', Math.max(0, total - done - failed.length)) + '</div>';
+    if (finished) h += '<div style="font-size:.85rem;margin-bottom:8px">Next: approve them again, then send. Reports that were already Sent need <b>Send again</b>.</div>';
+    if (failed.length) h += '<div style="max-height:180px;overflow:auto;border:1px solid var(--border,#dadce0);border-radius:8px">' +
+      failed.map(function(f) { return '<div style="padding:5px 10px;border-bottom:1px solid rgba(128,128,128,.2);font-size:.82rem;color:#c5221f">' + esc(f) + '</div>'; }).join('') + '</div>';
+    m.setBody(h);
+  }
+  m.setButtons([{ text: 'Working…', primary: true, disabled: true, keepOpen: true }]);
+  render();
+
+  for (var ci = 0; ci < order.length; ci++) {
+    var cls = order[ci], list = byClass[cls], start = 0, guard = 0;
+    while (guard++ < 200) {
+      try {
+        var r = await genChunkPromise_(cls, list, start);
+        done += (r.generated || 0);
+        if (r.failed && r.failed.length) failed = failed.concat(r.failed);
+        render();
+        if (r.complete) break;
+        start = r.nextStartIndex;
+      } catch (e) {
+        failed.push(cls + ': ' + ((e && e.message) || String(e)) + ' (the rest of this class was not done)');
+        render();
+        break;
+      }
+    }
+  }
+  finished = true;
+  render();
+  m.setButtons([{ text: 'Close', primary: true, focus: true }]);
+  m.setDismissible(true);
+  loadQueue();
 }
 
 /* ── Send an already-sent report again (re-opens it as Approved, then sends) ── */

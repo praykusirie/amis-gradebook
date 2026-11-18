@@ -224,8 +224,11 @@ function generateReportCardsForClass(className, homeroomComments, startIndex, on
   if (onlyAdmissionNo) {
     // Regenerate ONE student (admin only). Works even if the report was already sent.
     if (!staff.isAdmin) throw new Error('Only the administrator can regenerate a single report.');
-    students = students.filter(function (s) { return s.admissionNo === String(onlyAdmissionNo).trim(); });
-    if (!students.length) throw new Error('Student not found in ' + className + '.');
+    // one admission number, or a list of them (regenerate selected / all)
+    var want = {}, wantN = 0;
+    [].concat(onlyAdmissionNo).forEach(function (a) { a = String(a).trim(); if (a && !want[a]) { want[a] = true; wantN++; } });
+    students = students.filter(function (s) { return want[s.admissionNo]; });
+    if (!students.length) throw new Error('No matching students found in ' + className + '.');
   } else {
     // A whole-class run must never reset reports parents already received.
     var C0 = COL.REPORTS_QUEUE, sentNow = {};
@@ -360,7 +363,7 @@ function generateReportCardsForClass(className, homeroomComments, startIndex, on
     batchEnd: start + chunk.length,
     failed: failedStudents,
     skippedSent: skippedSent,
-    marksUsed: (onlyAdmissionNo && classInfo.track === 'Numeric' && chunk.length)
+    marksUsed: (onlyAdmissionNo && !Array.isArray(onlyAdmissionNo) && classInfo.track === 'Numeric' && chunk.length)
       ? marksUsedSummary_(allNumericScores, chunk[0].admissionNo) : null
   };
 }
