@@ -48,6 +48,8 @@ function parseDobToIso_(v) {
   if (m) return dobParts_(m[3], m[2], m[1]);
   m = s.match(/^(\d{1,2})\s*[\/\.\-\s]\s*(\d{1,2})\s*[\/\.\-\s]\s*(\d{4})\s*$/);
   if (m) return dobParts_(m[1], m[2], m[3]);            // school convention: day first
+  m = s.match(/^(\d{1,2})\s*[\/\.\-]\s*(\d{1,2})\s*[\/\.\-]\s*(\d{2})\s*$/);
+  if (m) return dobParts_(m[1], m[2], 2000 + parseInt(m[3], 10));   // "6/12/19" = 6 Dec 2019 (pupils are never born before 2000 here)
   if (/GMT|UTC/.test(s)) {                              // "Tue Apr 19 2022 00:00:00 GMT+0300"
     var t = new Date(s);
     if (!isNaN(t.getTime())) return dobParts_(t.getDate(), t.getMonth() + 1, t.getFullYear());

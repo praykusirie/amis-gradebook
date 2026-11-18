@@ -654,7 +654,7 @@ async function generateReports(className) {
   btn.innerHTML = '<div class="spinner" style="width:14px;height:14px;border-width:2px;border-color:rgba(255,255,255,0.3);border-top-color:#fff"></div> Generating…';
   // We'll compute total from first response
   var totalGenerated = 0;
-  var allFailed = [];
+  var allFailed = [], allDob = [];
   var totalStudents = 0;
   var chunkSize = 8;
   var startTime = Date.now();
@@ -665,6 +665,7 @@ async function generateReports(className) {
       .withSuccessHandler(function(r) {
         totalGenerated += r.generated;
         if (r.failed && r.failed.length) allFailed = allFailed.concat(r.failed);
+        if (r.dobProblems && r.dobProblems.length) allDob = allDob.concat(r.dobProblems);
         totalStudents = r.total;
         if (r.skippedSent && r.skippedSent.length) setTimeout(function(){ showToast(r.skippedSent.length + ' already-sent report(s) were kept as they are. To redo one, use Regenerate on the Review page.', 'info'); }, 1500);
         var totalBatches = Math.ceil(r.total / chunkSize);
@@ -681,6 +682,7 @@ async function generateReports(className) {
           // Small delay for the 100% animation to land, then show success
           setTimeout(function() {
             showOverlaySuccess(totalGenerated);
+            if (allDob.length) showToast(allDob.length + ' report(s) have no readable date of birth (left blank): ' + allDob.slice(0, 3).join(' | ') + (allDob.length > 3 ? ' …' : ''), 'warning');
             if (allFailed.length) {
               showToast(totalGenerated + ' generated, but ' + allFailed.length + ' FAILED: ' + allFailed.slice(0, 3).join(' | ') + (allFailed.length > 3 ? ' …' : '') + '. Generate again to retry.', 'warning');
             } else {

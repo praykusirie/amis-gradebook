@@ -269,6 +269,7 @@ function generateReportCardsForClass(className, homeroomComments, startIndex, on
   var now = new Date();
   var queueInserts = [];
   var failedStudents = [];
+  var dobProblems = [];
   var generated = 0;
 
   for (var i = 0; i < chunk.length; i++) {
@@ -296,7 +297,12 @@ function generateReportCardsForClass(className, homeroomComments, startIndex, on
       body.replaceText('<<TERM>>', term);
       body.replaceText('<<ACADEMIC_YEAR>>', year);
       body.replaceText('<<GENDER>>', student.gender || '');
-      body.replaceText('<<DOB>>', student.dob ? Utilities.formatDate(new Date(student.dob), 'Africa/Dar_es_Salaam', 'dd/MM/yyyy') : '');
+      // The Students tab keeps DOB as day-first TEXT ("16/12/2017"). new Date() on that text gives a wrong
+      // date or 1970, so it is parsed explicitly. If it cannot be read the field stays blank and is reported.
+      var dobIso = parseDobToIso_(student.dob);
+      var dobText = dobIso ? dobIso.slice(8, 10) + '/' + dobIso.slice(5, 7) + '/' + dobIso.slice(0, 4) : '';
+      if (!dobIso) dobProblems.push(student.firstName + ' ' + student.lastName + (student.dob ? ' (recorded as "' + student.dob + '")' : ' (no date of birth recorded)'));
+      body.replaceText('<<DOB>>', dobText);
       body.replaceText('<<HOMEROOM_TEACHER>>', classInfo.homeroomTeacher || '');
       body.replaceText('<<HOMEROOM TEACHER>>', classInfo.homeroomTeacher || '');
 
@@ -363,6 +369,7 @@ function generateReportCardsForClass(className, homeroomComments, startIndex, on
     batchEnd: start + chunk.length,
     failed: failedStudents,
     skippedSent: skippedSent,
+    dobProblems: dobProblems,
     marksUsed: (onlyAdmissionNo && !Array.isArray(onlyAdmissionNo) && classInfo.track === 'Numeric' && chunk.length)
       ? marksUsedSummary_(allNumericScores, chunk[0].admissionNo) : null
   };

@@ -668,6 +668,7 @@ async function regenerateOne(admissionNo) {
     .withSuccessHandler(function(r) {
       m.close();
       if (r.failed && r.failed.length) showToast('Failed: ' + r.failed.join(' | '), 'error');
+      else if (r.dobProblems && r.dobProblems.length) showToast('Regenerated, but the date of birth was left blank: ' + r.dobProblems.join(' | '), 'error');
       else showToast('Regenerated. Approve it, then send.', 'success');
       if (r.marksUsed) {
         var tb = '<div style="margin-bottom:8px">Rebuilt from the marks currently in the sheet for <b>' + esc(rep.studentName) + '</b>. Approve it, then send.</div>' +
@@ -722,7 +723,7 @@ async function regenerateMany(adms) {
   msg += '\n\nThis takes about a second or two per student. Keep this page open.';
   if (!(await askConfirm({ title: 'Regenerate report cards', message: msg, confirmText: 'Regenerate ' + total, danger: sentN > 0 }))) return;
 
-  var done = 0, failed = [], finished = false;
+  var done = 0, failed = [], dobWarn = [], finished = false;
   var m = openModal({ title: 'Regenerating report cards', maxWidth: 560, dismissible: false });
   function render() {
     var pct = Math.min(100, Math.round((done + failed.length) / total * 100));
@@ -730,6 +731,7 @@ async function regenerateMany(adms) {
       '<div style="height:10px;background:rgba(128,128,128,.2);border-radius:6px;overflow:hidden;margin-bottom:10px"><div style="height:100%;width:' + pct + '%;background:' + (failed.length ? '#e37400' : '#1e8e3e') + '"></div></div>' +
       '<div style="display:flex;gap:8px;margin-bottom:10px">' + sendTile_('Total', total) + sendTile_('Done', done, '#1e8e3e') + sendTile_('Failed', failed.length, failed.length ? '#c5221f' : '') + sendTile_('Remaining', Math.max(0, total - done - failed.length)) + '</div>';
     if (finished) h += '<div style="font-size:.85rem;margin-bottom:8px">Next: approve them again, then send. Reports that were already Sent need <b>Send again</b>.</div>';
+    if (dobWarn.length) h += '<div style="margin-bottom:8px;font-size:.82rem;color:#e37400"><b>Date of birth left blank on the PDF (fix it on the Students page, then regenerate):</b><br>' + dobWarn.map(esc).join('<br>') + '</div>';
     if (failed.length) h += '<div style="max-height:180px;overflow:auto;border:1px solid var(--border,#dadce0);border-radius:8px">' +
       failed.map(function(f) { return '<div style="padding:5px 10px;border-bottom:1px solid rgba(128,128,128,.2);font-size:.82rem;color:#c5221f">' + esc(f) + '</div>'; }).join('') + '</div>';
     m.setBody(h);
@@ -744,6 +746,7 @@ async function regenerateMany(adms) {
         var r = await genChunkPromise_(cls, list, start);
         done += (r.generated || 0);
         if (r.failed && r.failed.length) failed = failed.concat(r.failed);
+        if (r.dobProblems && r.dobProblems.length) dobWarn = dobWarn.concat(r.dobProblems);
         render();
         if (r.complete) break;
         start = r.nextStartIndex;
