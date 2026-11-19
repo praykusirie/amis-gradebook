@@ -209,13 +209,14 @@ function getSendReadiness() {
     stu[String(r[SC.ADMISSION_NO]).trim()] = {
       name: String(r[SC.FIRST_NAME]).trim() + ' ' + String(r[SC.LAST_NAME]).trim(),
       className: String(r[SC.CURRENT_CLASS]).trim(),
-      email: String(r[SC.PARENT_EMAIL] || '').trim()
+      email: String(r[SC.PARENT_EMAIL] || '').trim(),
+      cc: String(r[SC.PARENT2_EMAIL] || '').trim()
     };
   });
 
   var sentSet = loadSentSet_(year, term);
   var heldSet = getHeldSet_();
-  var ready = 0, alreadySent = 0, onHold = 0, blocked = [];
+  var ready = 0, alreadySent = 0, onHold = 0, blocked = [], ccAdms = [], ccProblems = [];
   readTabData_(TAB.REPORTS_QUEUE).data.forEach(function (r) {
     if (String(r[C.ACADEMIC_YEAR]).trim() !== year || String(r[C.TERM]).trim() !== term) return;
     var status = String(r[C.STATUS]).trim();
@@ -225,11 +226,17 @@ function getSendReadiness() {
     if (heldSet[adm]) { onHold++; return; }
     var s = stu[adm] || { name: '(unknown)', className: '(unknown)', email: '' };
     var problem = getEmailProblem_(s.email);
-    if (problem) blocked.push({ admissionNo: adm, studentName: s.name, className: s.className, email: s.email, problem: problem });
-    else ready++;
+    if (problem) { blocked.push({ admissionNo: adm, studentName: s.name, className: s.className, email: s.email, problem: problem }); return; }
+    ready++;
+    if (s.cc) {
+      var ccp = getEmailProblem_(s.cc);
+      if (ccp) ccProblems.push({ admissionNo: adm, studentName: s.name, className: s.className, email: s.cc, problem: ccp });
+      else if (s.cc.toLowerCase() !== s.email.toLowerCase()) ccAdms.push(adm);
+    }
   });
 
-  return { year: year, term: term, ready: ready, alreadySent: alreadySent, onHold: onHold, held: Object.keys(heldSet), blocked: blocked, quota: MailApp.getRemainingDailyQuota() };
+  return { year: year, term: term, ready: ready, alreadySent: alreadySent, onHold: onHold, held: Object.keys(heldSet), blocked: blocked,
+           ccAdms: ccAdms, ccProblems: ccProblems, quota: MailApp.getRemainingDailyQuota() };
 }
 
 
@@ -271,7 +278,8 @@ function sendApprovedBatch(admissionNos) {
     readTabData_(TAB.STUDENTS).data.forEach(function (r) {
       stu[String(r[SC.ADMISSION_NO]).trim()] = {
         name: String(r[SC.FIRST_NAME]).trim() + ' ' + String(r[SC.LAST_NAME]).trim(),
-        email: String(r[SC.PARENT_EMAIL] || '').trim()
+        email: String(r[SC.PARENT_EMAIL] || '').trim(),
+        cc: String(r[SC.PARENT2_EMAIL] || '').trim()   // parent 2, optional
       };
     });
     var sentSet = loadSentSet_(year, term);
@@ -308,7 +316,15 @@ function sendApprovedBatch(admissionNos) {
       if (!s) { res.error = 'Student not found'; logRows.push([now, sender, year, term, adm, name, '', 'Failed', res.error]); continue; }
       var problem = getEmailProblem_(s.email);
       if (problem) { res.error = 'Parent email: ' + problem; logRows.push([now, sender, year, term, adm, name, s.email, 'Failed', res.error]); continue; }
-      if (quota <= 0) { res.error = 'Daily email limit reached for your account. Continue tomorrow.'; continue; }
+      // Parent 2 (CC): used only when valid and different from parent 1. A bad CC never blocks the send.
+      var cc = '';
+      if (s.cc) {
+        var ccProblem = getEmailProblem_(s.cc);
+        if (ccProblem) res.warning = 'Sent to parent 1 only. Parent 2 email "' + s.cc + '": ' + ccProblem;
+        else if (s.cc.toLowerCase() !== s.email.toLowerCase()) cc = s.cc;
+      }
+      var recipients = cc ? 2 : 1;   // the daily limit counts every recipient
+      if (quota < recipients) { res.error = 'Daily email limit reached for your account. Continue tomorrow.'; continue; }
       if (Date.now() - started > SEND_TIME_BUDGET_MS) { res.error = 'Time limit reached, send again'; continue; }
 
       var blob;
@@ -322,25 +338,28 @@ function sendApprovedBatch(admissionNos) {
         continue;
       }
 
+      var toLog = cc ? s.email + '; cc: ' + cc : s.email;
       try {
-        MailApp.sendEmail({
+        var mail = {
           to: s.email,
           subject: name + ' — ' + term + ' Report Card (' + year + ')',
           body: 'Dear Parent/Guardian,\n\nPlease find attached the ' + term + ' report card for ' + name + '.\n\nKind regards,\n' + SCHOOL_NAME_FOR_MAIL,
           attachments: [blob],
           name: SCHOOL_NAME_FOR_MAIL,
           replyTo: sender
-        });
+        };
+        if (cc) mail.cc = cc;
+        MailApp.sendEmail(mail);
       } catch (e2) {
         res.error = 'Email failed: ' + e2.message;
-        logRows.push([now, sender, year, term, adm, name, s.email, 'Failed', res.error]);
+        logRows.push([now, sender, year, term, adm, name, toLog, 'Failed', res.error]);
         continue;
       }
 
-      quota--;
-      res.ok = true; res.to = s.email;
+      quota -= recipients;
+      res.ok = true; res.to = toLog;
       row[C.STATUS] = 'Sent'; row[C.SENT_AT] = new Date(); changed = true;
-      logRows.push([now, sender, year, term, adm, name, s.email, 'Sent', '']);
+      logRows.push([now, sender, year, term, adm, name, toLog, 'Sent', res.warning || '']);
     }
 
     // 1) the log first (it also protects against a double send if step 2 fails)
@@ -434,6 +453,53 @@ function getParentEmailForReport(admissionNo) {
     if (String(r[SC.ADMISSION_NO]).trim() === adm) out = String(r[SC.PARENT_EMAIL] || '').trim();
   });
   return out;
+}
+
+/** Admin only. Both parent emails saved for a student: { email, cc }. */
+function getParentEmailsForReport(admissionNo) {
+  requireAdmin_();
+  var adm = String(admissionNo || '').trim(), SC = COL.STUDENTS, out = { email: '', cc: '' };
+  readTabData_(TAB.STUDENTS).data.forEach(function (r) {
+    if (String(r[SC.ADMISSION_NO]).trim() === adm) {
+      out = { email: String(r[SC.PARENT_EMAIL] || '').trim(), cc: String(r[SC.PARENT2_EMAIL] || '').trim() };
+    }
+  });
+  return out;
+}
+
+/** Admin only. Saves parent 1 email (To, required) and parent 2 email (CC, blank = none). */
+function setParentEmailsForReport(admissionNo, newEmail, newCc) {
+  var staff = requireAdmin_();
+  var adm = String(admissionNo || '').trim();
+  var e = String(newEmail || '').trim();
+  var problem = getEmailProblem_(e);
+  if (problem) throw new Error('Not saved. Parent 1 email: ' + problem);
+  var cc = cleanParent2Email_(newCc);   // throws if invalid
+  if (cc && cc.toLowerCase() === e.toLowerCase()) cc = '';
+  var SC = COL.STUDENTS;
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var st = readTabData_(TAB.STUDENTS);
+    for (var i = 0; i < st.data.length; i++) {
+      var r = st.data[i];
+      if (String(r[SC.ADMISSION_NO]).trim() !== adm) continue;
+      var old = String(r[SC.PARENT_EMAIL] || '').trim();
+      var oldCc = String(r[SC.PARENT2_EMAIL] || '').trim();
+      st.sheet.getRange(i + 2, SC.PARENT_EMAIL + 1).setValue(e);
+      if (cc || oldCc) {
+        ensureParent2EmailColumn_();
+        st.sheet.getRange(i + 2, SC.PARENT2_EMAIL + 1).setValue(cc);
+      }
+      SpreadsheetApp.flush();
+      logAudit_(staff.email, 'EDIT_PARENT_EMAIL', adm + ': ' + old + (oldCc ? ' (cc ' + oldCc + ')' : '') +
+        ' -> ' + e + (cc ? ' (cc ' + cc + ')' : ''));
+      return { success: true, email: e, cc: cc };
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  throw new Error('Student not found.');
 }
 
 /** Old single-send entry point, kept so nothing else breaks. */

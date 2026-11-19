@@ -471,8 +471,20 @@ async function confirmAndFilter(admissionNos, label) {
       (skipped.length > 10 ? '\n…and ' + (skipped.length - 10) + ' more' : '');
   }
   if (heldSkipped) msg += '\n\n' + heldSkipped + ' student(s) are ON HOLD and will not be sent.';
-  msg += '\n\nEmails are sent from your own account. Your remaining daily limit: ' + rd.quota + '.';
-  if (rd.quota < sendList.length) msg += '\nWARNING: your limit is lower than the number to send. The rest must wait until tomorrow.';
+  var ccSet = {}, ccBad = {};
+  (rd.ccAdms || []).forEach(function(a) { ccSet[a] = true; });
+  (rd.ccProblems || []).forEach(function(b) { ccBad[b.admissionNo] = b; });
+  var ccN = sendList.filter(function(a) { return ccSet[a]; }).length;
+  var ccBadList = sendList.filter(function(a) { return ccBad[a]; }).map(function(a) { return ccBad[a]; });
+  if (ccN) msg += '\n\n' + ccN + ' of these will also CC parent 2.';
+  if (ccBadList.length) {
+    msg += '\n\n' + ccBadList.length + ' parent 2 email(s) are invalid, so those go to parent 1 only:\n' +
+      ccBadList.slice(0, 10).map(function(b) { return '• ' + b.studentName + ' (' + b.className + '): ' + b.email + ' – ' + b.problem; }).join('\n') +
+      (ccBadList.length > 10 ? '\n…and ' + (ccBadList.length - 10) + ' more' : '');
+  }
+  var needed = sendList.length + ccN;
+  msg += '\n\nEmails are sent from your own account. Each CC counts as one more email. Emails needed: ' + needed + '. Your remaining daily limit: ' + rd.quota + '.';
+  if (rd.quota < needed) msg += '\nWARNING: your limit is lower than the number to send. The rest must wait until tomorrow.';
   msg += '\n\nThis cannot be undone.';
   var ok = await askConfirm({ title: 'Send report cards to parents', message: msg, confirmText: 'Send ' + sendList.length, danger: true });
   return ok ? sendList : null;
@@ -642,17 +654,32 @@ async function releaseHold(admissionNo) {
 
 /* ── Fix a wrong parent email (saved on the student, checked before saving) ── */
 async function editParentEmail(admissionNo) {
-  var cur = '';
+  var cur;
   try {
-    cur = await new Promise(function(res, rej) { google.script.run.withSuccessHandler(res).withFailureHandler(rej).getParentEmailForReport(admissionNo); });
+    cur = await new Promise(function(res, rej) { google.script.run.withSuccessHandler(res).withFailureHandler(rej).getParentEmailsForReport(admissionNo); });
   } catch (e) { showToast(e.message || String(e), 'error'); return; }
   var n = nameOf_(admissionNo).name;
-  var v = await askText({ title: 'Parent email', message: n + '\nType the correct parent email. It is saved on the student record.', value: cur, confirmText: 'Save email' });
-  if (v === null) return;
-  google.script.run
-    .withSuccessHandler(function(r) { showToast('Email saved: ' + r.email, 'success'); })
-    .withFailureHandler(function(e) { showToast(e.message || String(e), 'error'); })
-    .setParentEmailForReport(admissionNo, v);
+  var inp = 'width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--border,#dadce0);border-radius:6px;font:inherit;margin:4px 0 10px';
+  var m = openModal({ title: 'Parent emails', maxWidth: 460, bodyHtml:
+    '<div style="margin-bottom:10px">' + esc(n) + '. Saved on the student record.</div>' +
+    '<label style="font-size:.85rem;font-weight:600">Parent 1 email (To)</label>' +
+    '<input id="pe-to" type="email" style="' + inp + '" value="' + esc(cur.email || '') + '">' +
+    '<label style="font-size:.85rem;font-weight:600">Parent 2 email (CC, optional)</label>' +
+    '<input id="pe-cc" type="email" style="' + inp + '" placeholder="Leave blank for no CC" value="' + esc(cur.cc || '') + '">' +
+    '<div id="pe-err" style="color:#c5221f;font-size:.85rem"></div>' });
+  m.setButtons([
+    { text: 'Cancel' },
+    { text: 'Save emails', primary: true, keepOpen: true, onClick: function() {
+        var to = m.el.querySelector('#pe-to').value.trim(), cc = m.el.querySelector('#pe-cc').value.trim();
+        var err = m.el.querySelector('#pe-err');
+        err.textContent = 'Saving…';
+        google.script.run
+          .withSuccessHandler(function(r) { m.close(); showToast('Saved: ' + r.email + (r.cc ? ' (cc ' + r.cc + ')' : ''), 'success'); })
+          .withFailureHandler(function(e) { err.textContent = e.message || String(e); })
+          .setParentEmailsForReport(admissionNo, to, cc);
+      } }
+  ]);
+  setTimeout(function() { var f = m.el.querySelector('#pe-to'); if (f) f.focus(); }, 50);
 }
 
 /* ── Regenerate ONE student's report (for example after a corrected name) ── */

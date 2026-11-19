@@ -72,7 +72,8 @@ var COL = {
     PARENT1_FIRST: 7, PARENT1_LAST: 8, PARENT_PHONE: 9,
     PARENT2_FIRST: 10, PARENT2_LAST: 11, PARENT2_PHONE: 12,
     CURRENT_CLASS: 13, TRACK: 14, STATUS: 15,
-    LENGTH: 16
+    PARENT2_EMAIL: 16,   // column Q, added after the rest; optional, CC'd on report emails
+    LENGTH: 16           // core columns A..P (Parent2Email is outside, written only when present)
   },
   // Classes tab: ClassName, Track, HomeroomTeacher, HomeroomEmail, Active
   CLASSES: {

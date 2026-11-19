@@ -121,8 +121,40 @@ function parentFieldsFromRow_(row) {
     parentPhone:      s(C.PARENT_PHONE),     // parent 1 phone (name kept for existing code/pages)
     parent2FirstName: s(C.PARENT2_FIRST),
     parent2LastName:  s(C.PARENT2_LAST),
-    parent2Phone:     s(C.PARENT2_PHONE)
+    parent2Phone:     s(C.PARENT2_PHONE),
+    parent2Email:     s(C.PARENT2_EMAIL)     // column Q, CC on report emails
   };
+}
+
+/**
+ * Makes sure column Q of the Students tab is headed "Parent2Email".
+ * Writes the header the first time it is needed. Refuses if column Q holds something else,
+ * so it never overwrites other data.
+ */
+function ensureParent2EmailColumn_() {
+  var C = COL.STUDENTS, col = C.PARENT2_EMAIL + 1;
+  var sh = getTab_(TAB.STUDENTS);
+  if (sh.getMaxColumns() < col) sh.insertColumnsAfter(sh.getMaxColumns(), col - sh.getMaxColumns());
+  var cell = sh.getRange(1, col);
+  var h = String(cell.getValue()).trim();
+  if (h === 'Parent2Email') return;
+  if (h !== '') throw new Error('Column Q of the Students tab should be "Parent2Email" but holds "' + h + '". Nothing was saved.');
+  var colData = sh.getLastRow() > 1 ? sh.getRange(2, col, sh.getLastRow() - 1, 1).getValues() : [];
+  for (var i = 0; i < colData.length; i++) {
+    if (String(colData[i][0]).trim() !== '') throw new Error('Column Q of the Students tab has data but no "Parent2Email" header. Nothing was saved.');
+  }
+  sh.getRange(1, C.STATUS + 1).copyTo(cell, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+  cell.setValue('Parent2Email').setFontWeight('bold');
+}
+
+/** Cleans and checks a parent 2 email. Blank is allowed (no CC). */
+function cleanParent2Email_(v) {
+  var e = sanitizeString_(v, 200);
+  if (e) {
+    var problem = getEmailProblem_(e);
+    if (problem) throw new Error('Parent 2 email "' + e + '": ' + problem + '.');
+  }
+  return e;
 }
 
 function cleanParentName_(v) {
@@ -151,5 +183,14 @@ function applyParentFieldsToRow_(row, src) {
   if (src.parent2FirstName !== undefined) row[C.PARENT2_FIRST]  = cleanParentName_(src.parent2FirstName);
   if (src.parent2LastName  !== undefined) row[C.PARENT2_LAST]   = cleanParentName_(src.parent2LastName);
   if (src.parent2Phone     !== undefined) row[C.PARENT2_PHONE]  = cleanParentPhone_(src.parent2Phone);
+  if (src.parent2Email     !== undefined) {
+    var e2 = cleanParent2Email_(src.parent2Email);
+    var had = C.PARENT2_EMAIL < row.length && String(row[C.PARENT2_EMAIL] || '').trim() !== '';
+    if (e2 || had) {
+      ensureParent2EmailColumn_();
+      while (row.length < C.PARENT2_EMAIL) row.push('');
+      row[C.PARENT2_EMAIL] = e2;
+    }
+  }
   return row;
 }

@@ -527,6 +527,12 @@
         <input type="text" id="addP2Phone" maxlength="30" placeholder="e.g. +255 7XX XXX XXX">
         </div>
         </div>
+        <div class="field-group">
+        <div class="field-row">
+        <label>Email (CC on report cards)</label>
+        <input type="email" id="addP2Email" maxlength="200" placeholder="Report cards are also copied here">
+        </div>
+        </div>
         </details>
         <div class="result-box" id="addResult"></div>
       </div>
@@ -1131,9 +1137,10 @@ function renderDetail(s) {
           detailField('Email', s.parentEmail ? '<a href="mailto:'+esc(s.parentEmail)+'">'+esc(s.parentEmail)+'</a>' : 'Not recorded', !s.parentEmail) +
           detailField('Parent 1', pName(s.parent1FirstName, s.parent1LastName) ? esc(pName(s.parent1FirstName, s.parent1LastName)) : 'Not recorded', !pName(s.parent1FirstName, s.parent1LastName)) +
           detailField('Parent 1 phone', s.parentPhone ? '<a href="tel:'+esc(s.parentPhone)+'">'+esc(s.parentPhone)+'</a>' : 'Not recorded', !s.parentPhone) +
-          ((pName(s.parent2FirstName, s.parent2LastName) || s.parent2Phone) ?
+          ((pName(s.parent2FirstName, s.parent2LastName) || s.parent2Phone || s.parent2Email) ?
             detailField('Parent 2', pName(s.parent2FirstName, s.parent2LastName) ? esc(pName(s.parent2FirstName, s.parent2LastName)) : 'Not recorded', !pName(s.parent2FirstName, s.parent2LastName)) +
-            detailField('Parent 2 phone', s.parent2Phone ? '<a href="tel:'+esc(s.parent2Phone)+'">'+esc(s.parent2Phone)+'</a>' : 'Not recorded', !s.parent2Phone)
+            detailField('Parent 2 phone', s.parent2Phone ? '<a href="tel:'+esc(s.parent2Phone)+'">'+esc(s.parent2Phone)+'</a>' : 'Not recorded', !s.parent2Phone) +
+            detailField('Parent 2 email (CC)', s.parent2Email ? '<a href="mailto:'+esc(s.parent2Email)+'">'+esc(s.parent2Email)+'</a>' : 'Not recorded', !s.parent2Email)
             : '') +
         '</div>' +
       '</div>' +
@@ -1354,6 +1361,7 @@ function openAddModal() {
   $('addP2First').value = '';
   $('addP2Last').value = '';
   $('addP2Phone').value = '';
+  $('addP2Email').value = '';
   $('addP2Box').open = false;
   $('addSaveBtn').textContent = 'Add Student';
   $('addResult').className = 'result-box';
@@ -1397,7 +1405,8 @@ function openEditModal(student) {
   $('addP2First').value   = student.parent2FirstName || '';
   $('addP2Last').value    = student.parent2LastName || '';
   $('addP2Phone').value   = student.parent2Phone || '';
-  $('addP2Box').open      = !!(student.parent2FirstName || student.parent2LastName || student.parent2Phone);
+  $('addP2Email').value   = student.parent2Email || '';
+  $('addP2Box').open      = !!(student.parent2FirstName || student.parent2LastName || student.parent2Phone || student.parent2Email);
   $('addSaveBtn').textContent = 'Save Changes';
   $('addResult').className = 'result-box';
   $('addModal').classList.add('open');
@@ -1427,7 +1436,8 @@ function saveStudent() {
     parent1LastName: $('addP1Last').value.trim(),
     parent2FirstName: $('addP2First').value.trim(),
     parent2LastName: $('addP2Last').value.trim(),
-    parent2Phone: $('addP2Phone').value.trim()
+    parent2Phone: $('addP2Phone').value.trim(),
+    parent2Email: $('addP2Email').value.trim()
   };
 
   if (!data.firstName){ res.className='result-box error'; res.style.display='block'; res.textContent='First name is required.'; return; }
@@ -1469,7 +1479,8 @@ function saveEdit() {
     parent1LastName: $('addP1Last').value.trim(),
     parent2FirstName: $('addP2First').value.trim(),
     parent2LastName: $('addP2Last').value.trim(),
-    parent2Phone: $('addP2Phone').value.trim()
+    parent2Phone: $('addP2Phone').value.trim(),
+    parent2Email: $('addP2Email').value.trim()
   };
 
   // Only send the date of birth if the teacher actually changed it —
@@ -1555,9 +1566,9 @@ function doTransfer() {
 
 function exportCSV() {
   if (!allStudents.length){ showToast('No students to export','info'); return; }
-  var header = 'Admission No,First Name,Last Name,DOB,Gender,Nationality,Parent Email,Parent 1 First Name,Parent 1 Last Name,Parent 1 Phone,Parent 2 First Name,Parent 2 Last Name,Parent 2 Phone,Class,Track\n';
+  var header = 'Admission No,First Name,Last Name,DOB,Gender,Nationality,Parent Email,Parent 1 First Name,Parent 1 Last Name,Parent 1 Phone,Parent 2 First Name,Parent 2 Last Name,Parent 2 Phone,Parent 2 Email,Class,Track\n';
   var rows = sortStudents(allStudents).map(function(s) {
-    return [s.admissionNo,s.firstName,s.lastName,s.dob,s.gender,s.nationality,s.parentEmail,s.parent1FirstName,s.parent1LastName,s.parentPhone,s.parent2FirstName,s.parent2LastName,s.parent2Phone,s.currentClass,s.track]
+    return [s.admissionNo,s.firstName,s.lastName,s.dob,s.gender,s.nationality,s.parentEmail,s.parent1FirstName,s.parent1LastName,s.parentPhone,s.parent2FirstName,s.parent2LastName,s.parent2Phone,s.parent2Email,s.currentClass,s.track]
       .map(function(v){ return '"'+String(v||'').replace(/"/g,'""')+'"'; }).join(',');
   });
   var blob = new Blob([header+rows.join('\n')], {type:'text/csv'});
