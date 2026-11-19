@@ -250,7 +250,7 @@ function updateStaffMember(originalEmail, staffData) {
 
   // Handle homeroom link changes
   if (oldHomeroomClass && oldHomeroomClass !== newHomeroomClass) {
-    clearClassHomeroomLink_(oldHomeroomClass);
+    clearClassHomeroomLink_(oldHomeroomClass, originalEmail);   // only if the class still points at this teacher
   }
   if (newIsHomeroom && newHomeroomClass) {
     updateClassHomeroomLink_(newHomeroomClass, newName, newEmail);
@@ -290,7 +290,14 @@ function updateClassHomeroomLink_(className, teacherName, teacherEmail) {
   }
 }
 
-function clearClassHomeroomLink_(className) {
+function clearClassHomeroomLink_(className, onlyIfEmail) {
+  if (onlyIfEmail) {
+    var all = getAllClassData_();
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].className === className &&
+          String(all[i].homeroomEmail || '').toLowerCase().trim() !== String(onlyIfEmail).toLowerCase().trim()) return;   // someone else is linked now: keep them
+    }
+  }
   updateClassHomeroomLink_(className, '', '');
 }
 

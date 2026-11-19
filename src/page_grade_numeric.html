@@ -443,7 +443,7 @@ function renderGradeTable(data) {
           'value="' + esc(val) + '" data-prev="' + esc(val) + '" ' +
           'data-adm="' + esc(s.admissionNo) + '" ' +
           'aria-label="Mark for ' + full + ', 0 to 100" ' +
-          'onfocus="var t=this;setTimeout(function(){t.select()},0)" ' +
+          'onfocus="scoreFocus(this)" ' +
           'oninput="onScoreInput(this)" onblur="onScoreBlur(this)" ' +
           'onkeydown="handleScoreKey(event,this)" ' +
           'placeholder="–">' +
@@ -527,6 +527,17 @@ function onScoreInput(input) {
 }
 
 // A blank cannot remove a mark that is already saved, so put the saved mark back
+// Select the old mark when a box gets focus, so typing replaces it.
+// The select used to run only LATER (setTimeout). If the teacher typed fast, the first digit
+// was already in the box when that late select ran, so it got selected and the second digit
+// replaced it: typing 93 saved 3. Now it selects at once, and the late select only runs if
+// nothing was typed in between (it is still needed for a mouse click).
+function scoreFocus(t) {
+  var v = t.value;
+  try { t.select(); } catch (e) {}
+  setTimeout(function () { if (document.activeElement === t && t.value === v) { try { t.select(); } catch (e) {} } }, 0);
+}
+
 function onScoreBlur(input) {
   if (!ctx || input.value !== '') return;
   var b = ctx.base[input.dataset.adm] || '';
@@ -668,12 +679,30 @@ function applySaved(key, sent) {
   }
 }
 
-function saveGrades() {
+function saveGrades(checked) {
   if (!ctx || saving || ctx.readOnly) return;
   var btn = document.getElementById('saveGradesBtn');
   var res = document.getElementById('saveResult');
   var n = Object.keys(ctx.changes).length;
   if (!n) { showToast('Nothing new to save', 'info'); return; }
+
+  // Single-digit marks are usually a slip (93 typed as 3): ask once before saving them.
+  if (!checked && typeof askConfirm === 'function') {
+    var low = [];
+    Object.keys(ctx.changes).forEach(function (adm) {
+      var v = ctx.changes[adm];
+      if (v !== '' && v !== undefined && parseInt(v, 10) < 10) {
+        var inp = document.querySelector('.score-input[data-adm="' + adm + '"]');
+        var nm = inp ? String(inp.getAttribute('aria-label') || '').replace(/^Mark for /, '').replace(/, 0 to 100$/, '') : adm;
+        low.push(nm + ': ' + v);
+      }
+    });
+    if (low.length) {
+      askConfirm({ title: 'Check these marks', message: 'These marks are below 10:\n\n' + low.join('\n') + '\n\nIf they are correct, save them. If one is a typing slip (for example 93 typed as 3), go back and fix it first.', confirmText: 'They are correct, save', cancelText: 'Go back and check' })
+        .then(function (ok) { if (ok) saveGrades(true); });
+      return;
+    }
+  }
 
   var scores = sendable(ctx.changes);
   var sent = {};

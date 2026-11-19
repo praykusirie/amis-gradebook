@@ -270,6 +270,7 @@ function generateReportCardsForClass(className, homeroomComments, startIndex, on
   var queueInserts = [];
   var failedStudents = [];
   var dobProblems = [];
+  var homeroomName = homeroomNameForClass_(className, classInfo);
   var generated = 0;
 
   for (var i = 0; i < chunk.length; i++) {
@@ -303,8 +304,8 @@ function generateReportCardsForClass(className, homeroomComments, startIndex, on
       var dobText = dobIso ? dobIso.slice(8, 10) + '/' + dobIso.slice(5, 7) + '/' + dobIso.slice(0, 4) : '';
       if (!dobIso) dobProblems.push(student.firstName + ' ' + student.lastName + (student.dob ? ' (recorded as "' + student.dob + '")' : ' (no date of birth recorded)'));
       body.replaceText('<<DOB>>', dobText);
-      body.replaceText('<<HOMEROOM_TEACHER>>', classInfo.homeroomTeacher || '');
-      body.replaceText('<<HOMEROOM TEACHER>>', classInfo.homeroomTeacher || '');
+      body.replaceText('<<HOMEROOM_TEACHER>>', homeroomName);
+      body.replaceText('<<HOMEROOM TEACHER>>', homeroomName);
 
       // Overall remark — templates use different tags per track:
       //   Year 1 & 2:  <<Overall_Comment>>
@@ -491,54 +492,69 @@ function marksUsedSummary_(allScores, admNo) {
   });
 }
 
-function loadNumericScoreRowsForClass_(className, year, term) {
-  var td = readTabData_(TAB.SCORES_NUMERIC);
-  var data = td.data;
-  var C = COL.SCORES_NUMERIC;
-  var result = [];
+/**
+ * Admission numbers of the active students now in this class. Marks are matched on these,
+ * not only on the ClassName saved with the mark, so a student moved to another class
+ * (e.g. Year 3B -> Year 4B) keeps the marks entered before the move.
+ * Rows saved under the CURRENT class always win over rows saved under an old class.
+ */
+function classAdmSet_(className) {
+  var set = {};
+  getActiveStudentsInClass_(className).forEach(function (s) { set[s.admissionNo] = true; });
+  return set;
+}
 
+function loadNumericScoreRowsForClass_(className, year, term) {
+  var data = readTabData_(TAB.SCORES_NUMERIC).data;
+  var C = COL.SCORES_NUMERIC;
+  var adms = classAdmSet_(className);
+  var current = [], moved = [];
   for (var i = 0; i < data.length; i++) {
-    if (String(data[i][C.CLASS_NAME]).trim() === className &&
-        String(data[i][C.ACADEMIC_YEAR]).trim() === year &&
-        String(data[i][C.TERM]).trim() === term) {
-      result.push(data[i]);
-    }
+    if (String(data[i][C.ACADEMIC_YEAR]).trim() !== year || String(data[i][C.TERM]).trim() !== term) continue;
+    if (String(data[i][C.SCORE]).trim() === '') continue;
+    var inClass = String(data[i][C.CLASS_NAME]).trim() === className;
+    if (inClass) current.push(data[i]);
+    else if (adms[String(data[i][C.ADMISSION_NO]).trim()]) moved.push(data[i]);
   }
-  return result;
+  return current.concat(moved);      // first match wins in getSubjectResultForSlot_
+}
+
+function loadRatingsForClass_(tab, C, keyCol, className, year, term) {
+  var data = readTabData_(tab).data;
+  var adms = classAdmSet_(className);
+  var map = {}, fromOld = {};
+  for (var i = 0; i < data.length; i++) {
+    if (String(data[i][C.ACADEMIC_YEAR]).trim() !== year || String(data[i][C.TERM]).trim() !== term) continue;
+    var rating = String(data[i][C.RATING]).trim();
+    if (!rating) continue;
+    var adm = String(data[i][C.ADMISSION_NO]).trim();
+    var key = adm + '|||' + String(data[i][keyCol]).trim();
+    if (String(data[i][C.CLASS_NAME]).trim() === className) { map[key] = rating; delete fromOld[key]; }
+    else if (adms[adm] && !map[key]) fromOld[key] = rating;
+  }
+  Object.keys(fromOld).forEach(function (k) { if (!map[k]) map[k] = fromOld[k]; });
+  return map;
 }
 
 function loadAllCpaRatingsForClass_(className, year, term) {
-  var td = readTabData_(TAB.SCORES_CPA);
-  var data = td.data;
-  var C = COL.SCORES_CPA;
-  var map = {};
-
-  for (var i = 0; i < data.length; i++) {
-    if (String(data[i][C.CLASS_NAME]).trim() === className &&
-        String(data[i][C.ACADEMIC_YEAR]).trim() === year &&
-        String(data[i][C.TERM]).trim() === term) {
-      var key = String(data[i][C.ADMISSION_NO]).trim() + '|||' + String(data[i][C.CRITERION]).trim();
-      map[key] = String(data[i][C.RATING]).trim();
-    }
-  }
-  return map;
+  return loadRatingsForClass_(TAB.SCORES_CPA, COL.SCORES_CPA, COL.SCORES_CPA.CRITERION, className, year, term);
 }
 
 function loadAllSkillRatingsForClass_(className, year, term) {
-  var td = readTabData_(TAB.SCORES_SKILL);
-  var data = td.data;
-  var C = COL.SCORES_SKILL;
-  var map = {};
+  return loadRatingsForClass_(TAB.SCORES_SKILL, COL.SCORES_SKILL, COL.SCORES_SKILL.COMPETENCY, className, year, term);
+}
 
-  for (var i = 0; i < data.length; i++) {
-    if (String(data[i][C.CLASS_NAME]).trim() === className &&
-        String(data[i][C.ACADEMIC_YEAR]).trim() === year &&
-        String(data[i][C.TERM]).trim() === term) {
-      var key = String(data[i][C.ADMISSION_NO]).trim() + '|||' + String(data[i][C.COMPETENCY]).trim();
-      map[key] = String(data[i][C.RATING]).trim();
-    }
-  }
-  return map;
+/** Homeroom teacher name for the report: Classes tab first, then the Staff tab (the two can drift apart). */
+function homeroomNameForClass_(className, classInfo) {
+  var n = classInfo && String(classInfo.homeroomTeacher || '').trim();
+  if (n) return n;
+  var SF = COL.STAFF, found = '';
+  readTabData_(TAB.STAFF).data.forEach(function (r) {
+    if (found) return;
+    if (String(r[SF.ACTIVE]).toUpperCase() === 'TRUE' && String(r[SF.IS_HOMEROOM]).toUpperCase() === 'TRUE' &&
+        String(r[SF.HOMEROOM_CLASS]).trim() === className) found = String(r[SF.FULL_NAME]).trim();
+  });
+  return found;
 }
 
 function getStudentDetailMap_(className) {

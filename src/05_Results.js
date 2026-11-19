@@ -278,9 +278,16 @@ function loadAllNumericScoresForClass_(className, year, term) {
   var colScore = h.indexOf('Score');
 
   var result = {};
-  for (var i = 1; i < data.length; i++) {
-    if (data[i][colClass] === className && data[i][colYear] === year && data[i][colTerm] === term) {
-      var key = data[i][colAdm] + '|||' + data[i][colSubj] + '|||' + data[i][colType];
+  var adms = {};
+  getActiveStudentsInClass_(className).forEach(function (s) { adms[s.admissionNo] = true; });
+  // two passes: marks saved under an earlier class first, then the current class overwrites them
+  for (var pass = 0; pass < 2; pass++) {
+    for (var i = 1; i < data.length; i++) {
+      if (data[i][colYear] !== year || data[i][colTerm] !== term) continue;
+      if (String(data[i][colScore]).trim() === '') continue;
+      var inClass = data[i][colClass] === className;
+      if (pass === 0 ? (inClass || !adms[String(data[i][colAdm]).trim()]) : !inClass) continue;
+      var key = String(data[i][colAdm]).trim() + '|||' + data[i][colSubj] + '|||' + data[i][colType];
       result[key] = data[i][colScore];
     }
   }
